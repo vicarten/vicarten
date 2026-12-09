@@ -1,8 +1,15 @@
-<img src="https://github.com/vicarten/vicarten/raw/cafe/cat-cafe.svg" alt="Victoria's cat café: every cat is one of my repositories" width="100%">
+<!-- Made by the cat café workflow: edit cat-cafe/README.template.md, not this file. -->
+<a href="https://github.com/vicarten?tab=repositories"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-cafe.svg" alt="Victoria Ten&#39;s cat café: every cat is one of my repositories" width="100%"></a>
 
-Every cat in my café is one of my repos: busy ones play, quiet ones nap on the sill. The window follows the time of day and the weather.
+Every cat in my café is one of my repos: busy ones play, quiet ones nap on the sill. The window follows the time of day and the weather. Click a cat below to visit its repo.
 
-<img src="https://github.com/vicarten/vicarten/raw/cafe/about.svg" alt="About Victoria Ten" width="100%">
-<img src="https://github.com/vicarten/vicarten/raw/cafe/stats.svg" alt="GitHub stats" width="100%">
-<img src="https://github.com/vicarten/vicarten/raw/cafe/projects.svg" alt="Projects" width="100%">
-<img src="https://github.com/vicarten/vicarten/raw/cafe/activity.svg" alt="Contribution activity" width="100%">
+<a href="https://github.com/vicarten?tab=repositories"><img src="https://github.com/vicarten/vicarten/raw/cafe/title-cats.svg" alt="Meet the cats" width="100%"></a>
+<a href="https://github.com/vicarten/rosa-pizza-app"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-rosa-pizza-app.svg" alt="rosa-pizza-app" width="24%"></a> <a href="https://github.com/vicarten/rand_selection"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-rand_selection.svg" alt="rand_selection" width="24%"></a> <a href="https://github.com/vicarten/enterprise-computing"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-enterprise-computing.svg" alt="enterprise-computing" width="24%"></a> <a href="https://github.com/vicarten/Database-Concepts-"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-Database-Concepts-.svg" alt="Database-Concepts-" width="24%"></a> <a href="https://github.com/vicarten/Computer-Science-I"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-Computer-Science-I.svg" alt="Computer-Science-I" width="24%"></a> <a href="https://github.com/vicarten/COP3223C"><img src="https://github.com/vicarten/vicarten/raw/cafe/cat-COP3223C.svg" alt="COP3223C" width="24%"></a>
+
+<a href="https://github.com/vicarten"><img src="https://github.com/vicarten/vicarten/raw/cafe/about.svg" alt="About Victoria Ten" width="100%"></a>
+<a href="https://github.com/vicarten?tab=repositories"><img src="https://github.com/vicarten/vicarten/raw/cafe/stats.svg" alt="GitHub stats" width="100%"></a>
+
+<a href="https://github.com/vicarten?tab=repositories"><img src="https://github.com/vicarten/vicarten/raw/cafe/title-projects.svg" alt="Projects" width="100%"></a>
+<a href="https://github.com/vicarten/Computer-Science-I"><img src="https://github.com/vicarten/vicarten/raw/cafe/project-Computer-Science-I.svg" alt="Computer-Science-I" width="49%"></a> <a href="https://github.com/vicarten/Database-Concepts-"><img src="https://github.com/vicarten/vicarten/raw/cafe/project-Database-Concepts-.svg" alt="Database-Concepts-" width="49%"></a> <a href="https://github.com/vicarten/enterprise-computing"><img src="https://github.com/vicarten/vicarten/raw/cafe/project-enterprise-computing.svg" alt="enterprise-computing" width="49%"></a> <a href="https://github.com/vicarten/COP3223C"><img src="https://github.com/vicarten/vicarten/raw/cafe/project-COP3223C.svg" alt="COP3223C" width="49%"></a>
+
+<a href="https://github.com/vicarten?tab=overview"><img src="https://github.com/vicarten/vicarten/raw/cafe/activity.svg" alt="Contribution activity" width="100%"></a>
