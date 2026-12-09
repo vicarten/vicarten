@@ -176,7 +176,7 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
     else lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + word).trim();
   }
   if (lines.length > 3) { lines.length = 3; lines[2] = `${lines[2].slice(0, 72)}…`; }
-  const h = Math.max(LINKEDIN ? 84 : 74, 66 + lines.length * 8);
+  const h = Math.max(LINKEDIN ? 90 : 74, 66 + lines.length * 8);
   let s = panel(0, 0, 424, h);
   s += header('ABOUT', 12, 9, 300);
   const nameUp = prof.name || prof.login;
@@ -190,15 +190,19 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
     }));
   }
   s += cat('idle0', BREEDS[0], ax - 20, ay + 46);
-  // "MORE ON LINKEDIN ->" button, bottom right
+  // "MORE ON LINKEDIN ->" button, bottom right, in the café's gold
   if (LINKEDIN) {
     const label = 'MORE ON LINKEDIN';
-    const bw = ptextWidth(label) + 22, bh = 13;
-    const bx = 424 - 14 - bw, by = h - 9 - bh;
-    s += N(bx, by + 1, bw, bh, P.ink) + N(bx, by, bw, bh, '#0a66c2') + N(bx + 1, by + 1, bw - 2, 1, '#3d8ad6');
-    s += ptext(label, bx + 6, by + 3, '#ffffff');
-    const ax2 = bx + bw - 11, ay2 = by + 3; // pixel arrow
-    s += N(ax2, ay2 + 3, 6, 1, '#ffffff') + N(ax2 + 3, ay2 + 1, 1, 5, '#ffffff') + N(ax2 + 4, ay2 + 2, 1, 3, '#ffffff') + N(ax2 + 5, ay2 + 3, 1, 1, '#ffffff');
+    const bw = ptextWidth(label) + 24, bh = 15;
+    const bx = 424 - 14 - bw, by = h - 12 - bh;
+    const gold = C.gold, goldLo = P.goldLo;
+    // pixel-rounded gold outline with a darker drop edge
+    s += N(bx + 1, by + bh, bw - 2, 1, goldLo);
+    s += N(bx + 1, by, bw - 2, 1, gold) + N(bx + 1, by + bh - 1, bw - 2, 1, gold) + N(bx, by + 1, 1, bh - 2, gold) + N(bx + bw - 1, by + 1, 1, bh - 2, gold);
+    s += N(bx + 1, by + 1, bw - 2, bh - 2, '#3a2833') + N(bx + 1, by + 1, bw - 2, 1, '#4a3440');
+    s += ptext(label, bx + 7, by + 4, gold);
+    const ax2 = bx + bw - 12, ay2 = by + 4; // pixel arrow
+    s += N(ax2, ay2 + 3, 6, 1, gold) + N(ax2 + 3, ay2 + 1, 1, 5, gold) + N(ax2 + 4, ay2 + 2, 1, 3, gold) + N(ax2 + 5, ay2 + 3, 1, 1, gold);
   }
   let t = canPixelText(nameUp) ? '' : ui(nameUp, 12, 36, 26, C.cream, ' font-weight="700"');
   lines.forEach((ln, i) => { t += ui(ln, 12, 50 + i * 8, 13, C.cream); });
