@@ -97,6 +97,7 @@ function fromFile(file) {
 
 const prof = FROM ? fromFile(FROM) : await loadProfile(LOGIN);
 if (env.CAFE_BIO) prof.bio = env.CAFE_BIO;
+const LINKEDIN = /^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(env.CAFE_LINKEDIN || '') ? env.CAFE_LINKEDIN.trim() : null;
 const repos = prof.repos;
 const breeds = breedsFor(repos);
 
@@ -167,7 +168,15 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
 
 // ---------------------------------------------------------------- ABOUT
 {
-  const h = 74;
+  // the bio wraps onto up to 3 lines and the card grows to fit
+  const bio = prof.bio || (langs.length ? `Codes in ${listing(langs)}.` : '');
+  const lines = [''];
+  for (const word of bio.split(/\s+/).filter(Boolean)) {
+    if ((lines[lines.length - 1] + ' ' + word).trim().length > 74) lines.push(word);
+    else lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + word).trim();
+  }
+  if (lines.length > 3) { lines.length = 3; lines[2] = `${lines[2].slice(0, 72)}…`; }
+  const h = Math.max(LINKEDIN ? 84 : 74, 66 + lines.length * 8);
   let s = panel(0, 0, 424, h);
   s += header('ABOUT', 12, 9, 300);
   const nameUp = prof.name || prof.login;
@@ -181,10 +190,19 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
     }));
   }
   s += cat('idle0', BREEDS[0], ax - 20, ay + 46);
-  const bio = prof.bio || (langs.length ? `Codes in ${listing(langs)}.` : '');
+  // "MORE ON LINKEDIN ->" button, bottom right
+  if (LINKEDIN) {
+    const label = 'MORE ON LINKEDIN';
+    const bw = ptextWidth(label) + 22, bh = 13;
+    const bx = 424 - 14 - bw, by = h - 9 - bh;
+    s += N(bx, by + 1, bw, bh, P.ink) + N(bx, by, bw, bh, '#0a66c2') + N(bx + 1, by + 1, bw - 2, 1, '#3d8ad6');
+    s += ptext(label, bx + 6, by + 3, '#ffffff');
+    const ax2 = bx + bw - 11, ay2 = by + 3; // pixel arrow
+    s += N(ax2, ay2 + 3, 6, 1, '#ffffff') + N(ax2 + 3, ay2 + 1, 1, 5, '#ffffff') + N(ax2 + 4, ay2 + 2, 1, 3, '#ffffff') + N(ax2 + 5, ay2 + 3, 1, 1, '#ffffff');
+  }
   let t = canPixelText(nameUp) ? '' : ui(nameUp, 12, 36, 26, C.cream, ' font-weight="700"');
-  t += ui(bio, 12, 50, 13, C.cream);
-  t += ui(`@${prof.login} · ${prof.followers} followers · ${prof.following} following · ${prof.totalRepos} public repos`, 12, 63, 10.5, C.dim);
+  lines.forEach((ln, i) => { t += ui(ln, 12, 50 + i * 8, 13, C.cream); });
+  t += ui(`@${prof.login} · ${prof.followers} followers · ${prof.following} following · ${prof.totalRepos} public repos`, 12, 50 + (lines.length - 1) * 8 + 13, 10.5, C.dim);
   writeFileSync(`${OUTDIR}/about.svg`, svg(h, s, t, ['idle0']));
 }
 
@@ -322,7 +340,9 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
     CAFE: link(reposTab, img('cat-cafe.svg', `${prof.name || owner}'s cat café: every cat is one of my repositories`, '100%')),
     CATS: [link(reposTab, img('title-cats.svg', 'Meet the cats', '100%')),
       cafeCats.map((r) => link(repoUrl(r), img(`cat-${slug(r.name)}.svg`, r.name, '24%'))).join(' ')].join('\n'),
-    ABOUT: link(profile, img('about.svg', `About ${prof.name || owner}`, '100%')),
+    ABOUT: LINKEDIN
+      ? link(LINKEDIN, img('about.svg', `About ${prof.name || owner}: more on LinkedIn`, '100%'))
+      : link(profile, img('about.svg', `About ${prof.name || owner}`, '100%')),
     STATS: link(reposTab, img('stats.svg', 'GitHub stats', '100%')),
     PROJECTS: pinned.length ? [link(reposTab, img('title-projects.svg', 'Projects', '100%')),
       pinned.map((r) => link(repoUrl(r), img(`project-${slug(r.name)}.svg`, r.name, '49%'))).join(' ')].join('\n') : '',
