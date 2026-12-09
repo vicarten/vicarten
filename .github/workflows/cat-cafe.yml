@@ -1,0 +1,53 @@
+name: cat café
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'   # every 3 hours: new weather, time of day, fresh stats
+  workflow_dispatch:          # the "Run workflow" button
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  feed-the-cats:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CAFE_NAME: 'Victoria'       # the name on the café sign
+      CAFE_TZ: America/New_York   # your time zone for day/night, e.g. America/New_York
+      CAFE_WEATHER: random        # random, or live (then also set CAFE_LAT and CAFE_LON)
+      # CAFE_BIO: 'A line about you'   # optional: the line under your name on the About card
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Redraw the avatar as pixel art
+        continue-on-error: true   # if this fails, the last saved avatar is used
+        run: |
+          pip install --quiet pillow
+          python cat-cafe/avatar.py "${{ github.repository_owner }}" cat-cafe/avatar.json
+
+      - name: Draw the café and the cards
+        run: |
+          mkdir -p out
+          node cat-cafe/generate.mjs "${{ github.repository_owner }}" out/cat-cafe.svg
+          node cat-cafe/cards.mjs "${{ github.repository_owner }}" out
+
+      # The pictures live on their own "cafe" branch, replaced each run,
+      # so main doesn't fill up with update commits.
+      - name: Publish to the cafe branch
+        run: |
+          cd out
+          git init -q -b cafe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "feed the cats"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" cafe
