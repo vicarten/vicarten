@@ -28,10 +28,10 @@ const env = process.env;
 
 const W = 960;
 const H = 480;
-const MAX_CATS = 12;
-const DAY = 86400000;
-const WANDER_DAYS = 30; // pushed within this → cat wanders and plays
-const ZOOMIES_DAYS = 3; // pushed within this → zoomies
+export const MAX_CATS = 12;
+export const DAY = 86400000;
+export const WANDER_DAYS = 30; // pushed within this → cat wanders and plays
+export const ZOOMIES_DAYS = 3; // pushed within this → zoomies
 
 const IS_MAIN = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (IS_MAIN && !USER) {

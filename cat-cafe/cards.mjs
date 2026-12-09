@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import {
   esc, fmt, langColor, BREEDS, SPRITES, spriteDefs, paletteCss, breedStyle, breedsFor, gh, loadRepos,
-  P, N, ptext, ptextWidth, canPixelText, icon, ICONS,
+  P, N, ptext, ptextWidth, canPixelText, icon, ICONS, MAX_CATS, WANDER_DAYS, ZOOMIES_DAYS, DAY,
 } from './generate.mjs';
 
 const args = process.argv.slice(2);
@@ -134,8 +134,8 @@ function cat(frame, breed, x, y) {
   const f = SPRITES.frames[frame];
   return `<g style="${breedStyle(breed)}"><use href="#s_${frame}" transform="translate(${Math.round(x - f.w / 2)} ${y - f.h})"/></g>`;
 }
-function svg(hNative, body, uiText = '', frames = []) {
-  const W = 848;
+function svg(hNative, body, uiText = '', frames = [], wNative = 424) {
+  const W = wNative * 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${hNative * 2}" viewBox="0 0 ${W} ${hNative * 2}" shape-rendering="crispEdges">
 <style>${paletteCss()}</style>
 <defs>${spriteDefs(new Set(frames))}</defs>
@@ -206,38 +206,63 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
   writeFileSync(`${OUTDIR}/stats.svg`, svg(h, s));
 }
 
-// ---------------------------------------------------------------- PROJECTS
+// ---------------------------------------------------------------- section titles
+const title = (text) => svg(14, header(text, 2, 3, 422));
+writeFileSync(`${OUTDIR}/title-cats.svg`, title('MEET THE CATS'));
+writeFileSync(`${OUTDIR}/title-projects.svg`, title('PROJECTS'));
+
+// file name for a repo's picture (repo names are already safe characters)
+const slug = (name) => name.replace(/[^A-Za-z0-9._-]/g, '_');
+
+// ---------------------------------------------------------------- PROJECTS: one card per pinned repo
+const pinned = prof.pinned.map((n) => repos.find((r) => r.name === n)).filter(Boolean).slice(0, 4);
 {
-  const pinned = prof.pinned.map((n) => repos.find((r) => r.name === n)).filter(Boolean).slice(0, 4);
-  const rows = Math.ceil(pinned.length / 2);
-  const ch = 56, gap = 8;
-  const h = 16 + rows * (ch + gap) - gap;
-  let s = header('PROJECTS', 2, 2, 422);
-  let t = '';
   const month = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }).toUpperCase();
-  pinned.forEach((r, i) => {
-    const x = (i % 2) * (208 + gap), y = 16 + Math.floor(i / 2) * (ch + gap);
-    s += panel(x, y, 208, ch);
+  for (const r of pinned) {
+    const x = 0, y = 0, w = 208, ch = 56;
+    let s = panel(x, y, w, ch);
+    let t = '';
     s += N(x + 7, y + 7, 42, 42, C.bg2) + N(x + 7, y + 41, 42, 8, '#3a2833');
     s += cat('idle0', breeds[r.name], x + 28, y + 45);
-    t += ui(r.name, x + 56, y + 15, 12.5, C.cream, ' font-weight="700"');
+    t += ui(r.name.length > 24 ? `${r.name.slice(0, 23)}…` : r.name, x + 56, y + 15, 12.5, C.cream, ' font-weight="700"');
     const desc = r.description || 'no description yet';
-    const words = desc.split(' ');
     const lines = [''];
-    for (const w of words) {
-      if ((lines[lines.length - 1] + ' ' + w).trim().length > 38) lines.push(w);
-      else lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + w).trim();
+    for (const word of desc.split(' ')) {
+      if ((lines[lines.length - 1] + ' ' + word).trim().length > 38) lines.push(word);
+      else lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + word).trim();
     }
     lines.slice(0, 2).forEach((ln, k) => { t += ui(ln + (k === 1 && lines.length > 2 ? '…' : ''), x + 56, y + 25 + k * 7, 10, r.description ? C.dim : C.faint); });
     s += icon('star', x + 56, y + 42, C.gold) + ptext(fmt(r.stars), x + 66, y + 42, C.cream);
     s += ptext(month(r.pushedAt), x + 66 + ptextWidth(fmt(r.stars)) + 10, y + 42, C.faint);
     if (r.language) {
-      const lw = r.language.length * 6.1 / 2;
+      const lw = (r.language.length * 6.1) / 2;
       s += N(Math.round(x + 200 - lw - 8), y + 44, 4, 4, langColor(r.language));
       t += ui(r.language, x + 200, y + 48, 10, C.dim, ' text-anchor="end"');
     }
-  });
-  writeFileSync(`${OUTDIR}/projects.svg`, svg(h, s, t, ['idle0']));
+    writeFileSync(`${OUTDIR}/project-${slug(r.name)}.svg`, svg(ch, s, t, ['idle0'], w));
+  }
+}
+
+// ---------------------------------------------------------------- MEET THE CATS: a name tag per café cat
+const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).slice(0, MAX_CATS);
+{
+  const now = Date.now();
+  for (const r of cafeCats) {
+    const w = 104, h = 40;
+    const age = (now - r.pushedAt) / DAY;
+    const [state, colour] = age <= ZOOMIES_DAYS ? ['ZOOMIES', C.gold] : age <= WANDER_DAYS ? ['ROAMING', '#9fd38a'] : ['LOUNGING', C.dim];
+    let s = panel(0, 0, w, h);
+    s += N(5, 5, 30, 30, C.bg2) + N(5, 30, 30, 5, '#3a2833');
+    s += cat('idle0', breeds[r.name], 20, 34);
+    let t = ui(r.name.length > 18 ? `${r.name.slice(0, 17)}…` : r.name, 40, 13, 10.5, C.cream, ' font-weight="700"');
+    if (r.language) {
+      s += N(40, 18, 3, 3, langColor(r.language));
+      const lang = r.language.length > 18 ? `${r.language.slice(0, 17)}…` : r.language;
+      t += ui(lang, 45, 21.5, 9.5, C.dim);
+    }
+    s += ptext(state, 40, 27, colour);
+    writeFileSync(`${OUTDIR}/cat-${slug(r.name)}.svg`, svg(h, s, t, ['idle0'], w));
+  }
 }
 
 // ---------------------------------------------------------------- ACTIVITY
@@ -281,4 +306,34 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
   writeFileSync(`${OUTDIR}/activity.svg`, svg(h, s, t, ['idle0']));
 }
 
-console.log(`wrote about, stats, projects and activity cards to ${OUTDIR}/`);
+// ---------------------------------------------------------------- README
+// Fills cat-cafe/README.template.md with the pictures, each wrapped in a link,
+// so clicking anything opens a repo or your profile instead of the image file.
+{
+  const owner = prof.login;
+  const slugRepo = env.GITHUB_REPOSITORY || `${owner}/${owner}`;
+  const base = `https://github.com/${slugRepo}/raw/cafe`;
+  const profile = `https://github.com/${owner}`;
+  const reposTab = `${profile}?tab=repositories`;
+  const repoUrl = (r) => `${profile}/${encodeURIComponent(r.name)}`;
+  const img = (file, alt, width) => `<img src="${base}/${file}" alt="${esc(alt)}" width="${width}">`;
+  const link = (href, inner) => `<a href="${href}">${inner}</a>`;
+  const parts = {
+    CAFE: link(reposTab, img('cat-cafe.svg', `${prof.name || owner}'s cat café: every cat is one of my repositories`, '100%')),
+    CATS: [link(reposTab, img('title-cats.svg', 'Meet the cats', '100%')),
+      cafeCats.map((r) => link(repoUrl(r), img(`cat-${slug(r.name)}.svg`, r.name, '24%'))).join(' ')].join('\n'),
+    ABOUT: link(profile, img('about.svg', `About ${prof.name || owner}`, '100%')),
+    STATS: link(reposTab, img('stats.svg', 'GitHub stats', '100%')),
+    PROJECTS: pinned.length ? [link(reposTab, img('title-projects.svg', 'Projects', '100%')),
+      pinned.map((r) => link(repoUrl(r), img(`project-${slug(r.name)}.svg`, r.name, '49%'))).join(' ')].join('\n') : '',
+    ACTIVITY: link(`${profile}?tab=overview`, img('activity.svg', 'Contribution activity', '100%')),
+  };
+  let template;
+  try { template = readFileSync(new URL('./README.template.md', import.meta.url), 'utf8'); } catch {
+    template = '{{CAFE}}\n\n{{CATS}}\n\n{{ABOUT}}\n{{STATS}}\n\n{{PROJECTS}}\n\n{{ACTIVITY}}\n';
+  }
+  const readme = template.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in parts ? parts[k] : m));
+  writeFileSync(`${OUTDIR}/README.md`, `<!-- Made by the cat café workflow: edit cat-cafe/README.template.md, not this file. -->\n${readme}`);
+}
+
+console.log(`wrote the café cards and README.md to ${OUTDIR}/`);
