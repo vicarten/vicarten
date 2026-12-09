@@ -15,10 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      CAFE_NAME: 'Victoria'       # the name on the café sign
-      CAFE_TZ: America/New_York   # your time zone for day/night, e.g. America/New_York
+      CAFE_NAME: 'Vicarten'       # the name on the café sign
+      CAFE_TZ: America/New_York   # your time zone for day/night
       CAFE_WEATHER: random        # random, or live (then also set CAFE_LAT and CAFE_LON)
-      # CAFE_BIO: 'A line about you'   # optional: the line under your name on the About card
+      CAFE_BIO: 'print("Hello there!") I''m Victoria Ten, an AI & Analytics master''s student at McMaster who turns repetitive work into Python and SQL tools.'   # optional: the line under your name on the About card   # optional: the line under your name on the About card
+      CAFE_LINKEDIN: 'https://www.linkedin.com/in/victoriaten/'   # About card opens LinkedIn
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,6 +45,8 @@ jobs:
       # so main doesn't fill up with update commits.
       - name: Publish to the cafe branch
         run: |
+          cp out/README.md new-readme.md
+          rm out/README.md
           cd out
           git init -q -b cafe
           git config user.name "github-actions[bot]"
@@ -51,3 +54,15 @@ jobs:
           git add .
           git commit -q -m "feed the cats"
           git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" cafe
+
+      # README.md is rebuilt from cat-cafe/README.template.md with a link on every picture.
+      # It is only committed when it actually changes (a new repo, a new pin, a renamed repo).
+      - name: Update README links
+        run: |
+          mv new-readme.md README.md
+          if git diff --quiet -- README.md; then echo "README unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -q -m "Update café links"
+          git push
