@@ -377,7 +377,7 @@ function outside(phase, weather, season, seed) {
       s.push(`<g class="drift" style="animation-duration:${dur.toFixed(0)}s;animation-delay:-${(rand() * dur).toFixed(0)}s"><g transform="translate(${X - 60} ${cy})">${c}</g></g>`);
     }
   }
-  if (weather === 'fog') {
+  if (weather === 'fog' && scene !== 'fog') {
     for (let i = 0; i < 4; i++) s.push(`<g class="drift" style="animation-duration:${50 + i * 15}s;animation-delay:-${i * 13}s"><rect x="${X - 130}" y="${Y + 30 + i * 15}" width="150" height="8" fill="#e8e6ee" opacity=".35"/></g>`);
     s.push(N(X, Y, Wd, Hd, '#d9d6e2', ' opacity=".28"'));
   }
@@ -803,6 +803,30 @@ const LOUNGE = [
 ];
 const LANES = [344, 380, 416];
 
+// Where cats can be: the drawn pixel café by default; replaced by PHOTO_STAGE when the
+// ChatGPT backgrounds in ./backgrounds are present.
+let STAGE = { w: W, lanes: LANES, lounge: LOUNGE, loungeScale: 2, floorScale: null };
+const PHOTO_STAGE = {
+  // measured on the 1532x678 backgrounds: every y is the exact surface a cat stands or sits on
+  w: 1532,
+  lanes: [616, 638, 660],          // the floor; leaves room for the name tags under the front row
+  loungeScale: 3,
+  floorScale: 3,
+  minX: 120,
+  maxX: 1250,                      // stay left of the cat tree's base
+  lounge: [
+    { x: 560, y: 478, w: 112 },    // the long window sill
+    { x: 665, y: 478, w: 84 },
+    { x: 770, y: 478, w: 112 },
+    { x: 875, y: 478, w: 84 },
+    { x: 960, y: 478, w: 84 },
+    { x: 1425, y: 262, w: 84 },    // cat tree: top platform
+    { x: 1320, y: 382, w: 84 },    // cat tree: middle platform
+    { x: 1250, y: 588, w: 112 },   // the round pouf
+    { x: 1398, y: 524, w: 84 },    // cat tree: lower platform
+  ],
+};
+
 // name tag: a small dark pill with the language dot and the repo name
 function label(text, cx, y, colour, max = 16) {
   const name = text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -833,7 +857,7 @@ function buildCats(repos, runSeed) {
   const css = [];
   const items = [];
   const runRand = rng(runSeed);
-  const spots = [...LOUNGE].sort(() => runRand() - 0.5);
+  const spots = [...STAGE.lounge].sort(() => runRand() - 0.5);
   const used = new Set(['yarn']);
   const takenBreeds = new Set();
   let lounge = 0;
@@ -859,13 +883,13 @@ function buildCats(repos, runSeed) {
     let segs;
     let baseX;
     let groundY;
-    let scale = size;
+    let scale = STAGE.floorScale || size;
     let stroll = false;
     if (!active) stroll = lounge >= spots.length || older++ % 4 === 3;
 
     if (!active && !stroll) {
       const spot = spots[lounge++];
-      scale = 2;
+      scale = STAGE.loungeScale;
       segs = loungeScript(rand, spot.w >= 110);
       baseX = spot.x;
       groundY = spot.y;
@@ -878,16 +902,18 @@ function buildCats(repos, runSeed) {
   });
 
   // spread floor cats over the lanes; each gets its own stretch of floor so they don't pile up
-  const lanes = LANES.map(() => []);
-  floor.forEach((c, k) => lanes[k % LANES.length].push(c));
+  const lanes = STAGE.lanes.map(() => []);
+  floor.forEach((c, k) => lanes[k % STAGE.lanes.length].push(c));
   lanes.forEach((cats, li) => {
-    const span = (W - 120) / Math.max(1, cats.length);
+    const minX = STAGE.minX ?? 60;
+    const maxX = STAGE.maxX ?? STAGE.w - 60;
+    const span = (maxX - minX) / Math.max(1, cats.length);
     cats.forEach((c, k) => {
-      const lo = 60 + k * span;
+      const lo = minX + k * span;
       const hi = lo + span;
       const pad = Math.min(40, span * 0.15);
-      const segs = roamScript(c.rand, c.kind, Math.max(60, lo - pad), Math.min(W - 60, hi + pad));
-      emit(c.i, c.repo, c.rand, segs, 0, LANES[li], c.scale, c.breed, c.collar, c.tip);
+      const segs = roamScript(c.rand, c.kind, Math.max(minX, lo - pad), Math.min(maxX, hi + pad));
+      emit(c.i, c.repo, c.rand, segs, 0, STAGE.lanes[li], c.scale, c.breed, c.collar, c.tip);
     });
   });
 
@@ -916,6 +942,141 @@ function buildCats(repos, runSeed) {
   return { css: css.join('\n'), svg: items.map((c) => c.svg).join(''), used, awake };
 }
 
+
+// ================================================================ photo café (ChatGPT backgrounds)
+
+const BG_DIR = new URL('./backgrounds/', import.meta.url);
+const BG_META = (() => { try { return JSON.parse(readFileSync(new URL('meta.json', BG_DIR), 'utf8')); } catch { return null; } })();
+const PHOTO_WIN = { x: 388, y: 102, w: 760, h: 366 }; // window glass in the backgrounds (screen px)
+
+// pick the background for the moment: weather first, then the holidays, then season and time of day
+function chooseScene(phase, weather, season, month, hour) {
+  if (weather === 'rain' || weather === 'storm') return 'rain';
+  if (weather === 'fog' || weather === 'cloudy') return 'fog';
+  if (weather === 'snow') return 'snow';
+  if (phase === 'night') return season === 'winter' ? 'snow' : 'night';
+  if (phase === 'dawn') return 'fog';
+  if (phase === 'sunset') return 'sunset';
+  return season === 'winter' ? 'snow' : 'day';
+}
+
+// the live menu, drawn over the board in the background (native units, drawn at 2x).
+// When the painting keeps its own "MENU" heading (rowsTop), only the rows are drawn, centred under it.
+function photoMenu(sc, stats, weather, phase) {
+  const { board, chalk } = sc;
+  const [x0, y0, x1, y1] = board.map((v) => Math.round(v / 2));
+  const bw = x1 - x0;
+  let s = '';
+  let top;
+  if (sc.rowsTop) {
+    top = Math.round(sc.rowsTop / 2) + Math.max(2, Math.round((y1 - Math.round(sc.rowsTop / 2) - 50) / 2));
+  } else {
+    const bx = x0 + 4, by = y0 + 4, bh = y1 - y0 - 8;
+    s += N(bx, by, bw - 8, bh, `rgb(${chalk.join(',')})`);
+    const cx = x0 + Math.round(bw / 2);
+    const head = by + Math.max(3, Math.round((bh - 62) / 2));
+    s += ptext('MENU', cx, head, P.gold, 'c') + N(bx + 8, head + 3, Math.max(0, bw / 2 - 26), 1, P.goldLo) + N(cx + 18, head + 3, Math.max(0, bw / 2 - 26), 1, P.goldLo);
+    top = head + 12;
+  }
+  const skyIcon = weather === 'clear' && phase === 'night' ? 'night' : weather;
+  const rows = [
+    ['repo', fmt(stats.repos), 'REPOS'],
+    ['star', fmt(stats.stars), 'STARS'],
+    ['paw', `${stats.awake}/${stats.cats}`, 'AWAKE'],
+    ['cup', stats.topLang || 'TEA', ''],
+    [skyIcon, SKYWORD[weather], phase.toUpperCase()],
+  ];
+  const room = bw - 8 - 10; // text room after the icon
+  const lines = rows.map(([ic, value, unit]) => {
+    let v = canPixelText(value) ? value : '?';
+    while (ptextWidth(v) > room && v.length > 2) v = v.slice(0, -1);
+    const u = unit && ptextWidth(v) + 5 + ptextWidth(unit) <= room ? unit : '';
+    return { ic, v, u, w: 10 + ptextWidth(v) + (u ? 5 + ptextWidth(u) : 0) };
+  });
+  const lx = x0 + Math.round((bw - Math.max(...lines.map((l) => l.w))) / 2);
+  lines.forEach(({ ic, v, u }, i) => {
+    const y = top + i * 10;
+    s += icon(ic, lx, y, ic === 'star' ? P.gold : P.chalkDim);
+    s += ptext(v, lx + 10, y, P.chalkLine);
+    if (u) s += ptext(u, lx + 10 + ptextWidth(v) + 5, y, P.chalkDim);
+  });
+  return `<g transform="scale(2)">${s}</g>`;
+}
+
+// moving weather inside the window, on top of the painted weather
+function photoWeather(weather, seed, scene) {
+  const rand = rng(seed ^ 0x77);
+  const { x, y, w, h } = PHOTO_WIN;
+  const s = [];
+  if (weather === 'rain' || weather === 'storm') {
+    for (let i = 0; i < (weather === 'storm' ? 80 : 55); i++) {
+      const d = 0.5 + rand() * 0.3;
+      s.push(`<rect class="prain" style="animation-duration:${d.toFixed(2)}s;animation-delay:-${(rand() * d).toFixed(2)}s" x="${x + Math.floor(rand() * w)}" y="${y - 12}" width="2" height="10" fill="#d8e6f8" opacity=".55"/>`);
+    }
+    if (weather === 'storm') s.push(`<rect class="flash" x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>`);
+  }
+  if (weather === 'snow') {
+    for (let i = 0; i < 55; i++) {
+      const d = 6 + rand() * 5;
+      s.push(`<rect class="psnow" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s" x="${x + Math.floor(rand() * w)}" y="${y - 6}" width="4" height="4" fill="#ffffff" opacity=".9"/>`);
+    }
+  }
+  if (weather === 'fog' && scene !== 'fog') {
+    for (let i = 0; i < 4; i++) s.push(`<g class="pdrift" style="animation-duration:${50 + i * 15}s;animation-delay:-${i * 13}s"><rect x="${x - 300}" y="${y + 60 + i * 60}" width="340" height="26" fill="#e8e6ee" opacity=".3"/></g>`);
+    s.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#d9d6e2" opacity=".3"/>`);
+  }
+  if (weather === 'cloudy' && scene !== 'fog') s.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#8f97a8" opacity=".28"/>`);
+  return `<clipPath id="pwin"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#pwin)">${s.join('')}</g>`;
+}
+
+// the hanging sign above the window: "<Name>'s Cat Cafe" in a baked two-tone bitmap font
+// (backgrounds/signfont.json) sized and coloured like ChatGPT's painted lettering.
+let SIGN_FONT;
+function signText(text, cx, cy, ink, soft) {
+  SIGN_FONT ??= JSON.parse(readFileSync(new URL('signfont.json', BG_DIR), 'utf8'));
+  const { height, glyphs } = SIGN_FONT;
+  const chars = [...text].map((c) => glyphs[c] || glyphs['?']);
+  const width = chars.reduce((n, [adv]) => n + adv, 0);
+  let x = Math.round(cx - width / 2) - 1;
+  const y0 = Math.round(cy - height / 2) + 1;
+  const runs = { 1: [], 2: [] };
+  for (const [adv, rows] of chars) {
+    rows.forEach((row, ry) => {
+      let k = 0;
+      while (k < row.length) {
+        const t = row[k];
+        let e = k;
+        while (e < row.length && row[e] === t) e++;
+        if (t !== '0') runs[t].push(`M${x + k} ${y0 + ry}h${e - k}v1h-${e - k}z`);
+        k = e;
+      }
+    });
+    x += adv;
+  }
+  return { width, svg: `<path fill="${soft}" d="${runs[1].join('')}"/><path fill="${ink}" d="${runs[2].join('')}"/>` };
+}
+
+function photoSign(sc, owner) {
+  if (!sc.sign) return '';
+  const [x0, y0, x1, y1] = sc.sign.map((v) => v / 2);
+  const plank = sc.plank || [40, 24, 40];
+  const ink = [248, 239, 241];
+  const soft = `rgb(${ink.map((v, i) => Math.round((v + plank[i]) / 2)).join(',')})`;
+  const room = x1 - x0 - 6;
+  for (const text of [`${owner} Cat Cafe`, `${owner} Cafe`, 'Cat Cafe']) {
+    const t = signText(text, (x0 + x1) / 2, (y0 + y1) / 2, `rgb(${ink.join(',')})`, soft);
+    if (t.width <= room) return `<g transform="scale(2)">${t.svg}</g>`;
+  }
+  return '';
+}
+
+function photoScene(name, stats, weather, phase, seed, owner) {
+  const sc = BG_META.scenes[name];
+  const png = readFileSync(new URL(sc.file, BG_DIR)).toString('base64');
+  return `<image width="${BG_META.width}" height="${BG_META.height}" style="image-rendering:crisp-edges;image-rendering:pixelated" href="data:image/png;base64,${png}"/>` +
+    photoWeather(weather, seed, name) + photoMenu(sc, stats, weather, phase) + photoSign(sc, owner);
+}
+
 // ================================================================ assemble
 
 async function render(user, allRepos, nick) {
@@ -926,9 +1087,14 @@ async function render(user, allRepos, nick) {
   const phase = phaseOf(hour);
   const season = seasonOf(month);
   const runSeed = hash(`${user}:${new Date().toISOString().slice(0, 13)}`); // changes every hour
-  const weather = await pickWeather(season, runSeed);
+  let weather = await pickWeather(season, runSeed);
 
   const repos = [...allRepos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).slice(0, MAX_CATS);
+  const photo = BG_META && env.CAFE_STYLE !== 'pixel';
+  if (photo) STAGE = PHOTO_STAGE;
+  const scene = photo ? chooseScene(phase, weather, season, month, hour) : null;
+  if (scene === 'snow') weather = 'snow'; // the menu matches the window
+  if (scene === 'fog' && weather === 'clear') weather = 'fog';
   const cats = buildCats(repos, runSeed);
   const icon = { clear: phase === 'night' ? '☾' : '☀', cloudy: '☁', rain: '☂', storm: '⚡', snow: '❄', fog: '≋' }[weather];
   const langCount = {};
@@ -945,21 +1111,23 @@ async function render(user, allRepos, nick) {
   };
   const fbCss = [...new Set(Object.values(ACT).map((a) => a.frames.length))].filter((n) => n > 1)
     .map((n) => `@keyframes fb${n}{0%{opacity:1}${(100 / n).toFixed(3)}%,100%{opacity:0}}`).join('\n');
-  const empty = repos.length ? '' : `<text x="${W / 2}" y="390" class="t name" text-anchor="middle">no public repos yet, the cats are on their way</text>`;
+  const empty = repos.length ? '' : `<text x="${(photo ? BG_META.width : W) / 2}" y="390" class="t name" text-anchor="middle">no public repos yet, the cats are on their way</text>`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges" role="img" aria-label="${esc(owner)} cat café: each cat is one of @${esc(user)}'s public repositories">
+  const CW = photo ? BG_META.width : W;
+  const CH = photo ? BG_META.height + 36 : H;
+  const FY = CH - 32; // footer top
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${CW}" height="${CH}" viewBox="0 0 ${CW} ${CH}" shape-rendering="crispEdges" role="img" aria-label="${esc(owner)} cat café: each cat is one of @${esc(user)}'s public repositories">
 <title>${esc(owner)} cat café · ${weather} ${phase}</title>
 <defs>
-<radialGradient id="lamp"><stop offset="0" stop-color="#ffcf87"/><stop offset="1" stop-color="#ffcf87" stop-opacity="0"/></radialGradient>
 ${spriteDefs(cats.used)}
-<clipPath id="card"><rect width="${W}" height="${H}" rx="16" ry="16"/></clipPath>
+<clipPath id="card"><rect width="${CW}" height="${CH}" rx="16" ry="16"/></clipPath>
 </defs>
 <style>
 .t{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace}
 .name{font-size:10px;fill:#fbeedd}
 .name.hot{fill:#ffd27a}
 .chalk{fill:#e9efe6}.dim{fill:#b9c7bf}
-.foot{font-size:11px;fill:#cdb6a3}.strong{fill:#f6e6d2;font-weight:700}
+.foot{font-size:11px;fill:#b39cc8}.strong{fill:#f5e9f4;font-weight:700}
 .zz{fill:#dbe8ff;font-weight:700;opacity:0;animation:zz 2.4s linear infinite}
 @keyframes zz{0%{opacity:0;transform:translate(0,0)}25%{opacity:1}100%{opacity:0;transform:translate(10px,-22px)}}
 .steam{opacity:0;animation:steam 2.4s ease-out infinite}
@@ -981,6 +1149,12 @@ ${spriteDefs(cats.used)}
 .snow{animation-name:snow;animation-timing-function:linear;animation-iteration-count:infinite}
 @keyframes snow{0%{transform:translate(0,0)}25%{transform:translate(3px,${Math.round(WIN.h * 0.25)}px)}50%{transform:translate(-2px,${Math.round(WIN.h * 0.5)}px)}75%{transform:translate(2px,${Math.round(WIN.h * 0.75)}px)}100%{transform:translate(0,${WIN.h + 5}px)}}
 .drip{animation:drip 6s linear infinite}@keyframes drip{0%,60%{transform:translateY(0)}100%{transform:translateY(13px);opacity:0}}
+.prain{animation-name:prain;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes prain{from{transform:translate(0,0)}to{transform:translate(-14px,${PHOTO_WIN.h + 20}px)}}
+.psnow{animation-name:psnow;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes psnow{0%{transform:translate(0,0)}25%{transform:translate(6px,${PHOTO_WIN.h * 0.25}px)}50%{transform:translate(-4px,${PHOTO_WIN.h * 0.5}px)}75%{transform:translate(5px,${PHOTO_WIN.h * 0.75}px)}100%{transform:translate(0,${PHOTO_WIN.h + 10}px)}}
+.pdrift{animation-name:pdrift;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes pdrift{from{transform:translateX(0)}to{transform:translateX(${PHOTO_WIN.w + 300}px)}}
 .flash{opacity:0;animation:flash 9s steps(1) infinite}@keyframes flash{0%{opacity:0}62%{opacity:.75}63%{opacity:0}65%{opacity:.5}66%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.drift,.rain,.snow,.drip,.flash,.note,.steam,.zz,.tw,.bulb,.glow,.beam{animation:none!important}}
 ${paletteCss()}
@@ -988,12 +1162,12 @@ ${fbCss}
 ${cats.css}
 </style>
 <g clip-path="url(#card)">
-<g transform="scale(${PX})">${interior(phase, weather, stats, runSeed)}${lighting(phase, weather)}</g>
+${photo ? photoScene(scene, stats, weather, phase, runSeed, owner) : `<g transform="scale(${PX})">${interior(phase, weather, stats, runSeed)}${lighting(phase, weather)}</g>`}
 ${cats.svg}
 ${empty}
-${R(0, 448, W, 32, '#24161c')}${R(0, 448, W, 2, '#2e1b2c')}
-<text x="20" y="468" class="t foot strong">@${esc(user)}</text>
-<text x="${W - 20}" y="468" class="t foot" text-anchor="end">every cat is a repo · big cats have the most ★ · dot = language · busy repos play, quiet ones lounge</text>
+${R(0, FY, CW, 32, '#211530')}${R(0, FY, CW, 2, '#5b3b7e')}
+<text x="20" y="${FY + 20}" class="t foot strong">@${esc(user)} · ${weather}, ${phase}</text>
+<text x="${CW - 20}" y="${FY + 20}" class="t foot" text-anchor="end">every cat is a repo · dot = language · busy repos play, quiet ones lounge</text>
 </g>
 </svg>
 `;

@@ -103,9 +103,10 @@ const breeds = breedsFor(repos);
 
 // ---------------------------------------------------------------- look
 const C = {
-  bg: '#241820', bg2: '#2e1f29', edge: '#4a3140', hi: '#33232e',
-  cream: '#f6e6d2', dim: '#a8909a', faint: '#6f5662', gold: P.gold,
-  levels: ['#2e1f29', '#6b3f3a', '#a85d3c', '#e0904a', '#f6c75e'],
+  // purples picked from the café walls, rug and cat tree, so the cards sit in the same room
+  bg: '#211530', bg2: '#2c1c40', edge: '#5b3b7e', hi: '#35234c',
+  cream: '#f5e9f4', dim: '#b39cc8', faint: '#76618f', gold: P.gold,
+  levels: ['#2c1c40', '#4e2f72', '#7448a3', '#a874d4', '#e2b8ff'],
 };
 const UI = `ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace`;
 
@@ -199,7 +200,7 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
     // pixel-rounded gold outline with a darker drop edge
     s += N(bx + 1, by + bh, bw - 2, 1, goldLo);
     s += N(bx + 1, by, bw - 2, 1, gold) + N(bx + 1, by + bh - 1, bw - 2, 1, gold) + N(bx, by + 1, 1, bh - 2, gold) + N(bx + bw - 1, by + 1, 1, bh - 2, gold);
-    s += N(bx + 1, by + 1, bw - 2, bh - 2, '#3a2833') + N(bx + 1, by + 1, bw - 2, 1, '#4a3440');
+    s += N(bx + 1, by + 1, bw - 2, bh - 2, '#3a2654') + N(bx + 1, by + 1, bw - 2, 1, '#4b3168');
     s += ptext(label, bx + 7, by + 4, gold);
     const ax2 = bx + bw - 12, ay2 = by + 4; // pixel arrow
     s += N(ax2, ay2 + 3, 6, 1, gold) + N(ax2 + 3, ay2 + 1, 1, 5, gold) + N(ax2 + 4, ay2 + 2, 1, 3, gold) + N(ax2 + 5, ay2 + 3, 1, 1, gold);
@@ -244,7 +245,7 @@ const pinned = prof.pinned.map((n) => repos.find((r) => r.name === n)).filter(Bo
     const x = 0, y = 0, w = 208, ch = 56;
     let s = panel(x, y, w, ch);
     let t = '';
-    s += N(x + 7, y + 7, 42, 42, C.bg2) + N(x + 7, y + 41, 42, 8, '#3a2833');
+    s += N(x + 7, y + 7, 42, 42, C.bg2) + N(x + 7, y + 41, 42, 8, '#3a2654');
     s += cat('idle0', breeds[r.name], x + 28, y + 45);
     t += ui(r.name.length > 24 ? `${r.name.slice(0, 23)}…` : r.name, x + 56, y + 15, 12.5, C.cream, ' font-weight="700"');
     const desc = r.description || 'no description yet';
@@ -274,7 +275,7 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
     const age = (now - r.pushedAt) / DAY;
     const [state, colour] = age <= ZOOMIES_DAYS ? ['ZOOMIES', C.gold] : age <= WANDER_DAYS ? ['ROAMING', '#9fd38a'] : ['LOUNGING', C.dim];
     let s = panel(0, 0, w, h);
-    s += N(5, 5, 30, 30, C.bg2) + N(5, 30, 30, 5, '#3a2833');
+    s += N(5, 5, 30, 30, C.bg2) + N(5, 30, 30, 5, '#3a2654');
     s += cat('idle0', breeds[r.name], 20, 34);
     let t = ui(r.name.length > 18 ? `${r.name.slice(0, 17)}…` : r.name, 40, 13, 10.5, C.cream, ' font-weight="700"');
     if (r.language) {
