@@ -285,7 +285,6 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
   for (const r of cafeCats) {
     const w = 104, h = 40;
     const age = (now - r.pushedAt) / DAY;
-    const [state, colour] = age <= ZOOMIES_DAYS ? ['ZOOMIES', C.gold] : age <= WANDER_DAYS ? ['ROAMING', '#9fd38a'] : ['LOUNGING', C.dim];
     let s = panel(0, 0, w, h);
     s += N(5, 5, 30, 30, C.bg2) + N(5, 30, 30, 5, '#3a2654');
     s += cat('idle0', breeds[r.name], 20, 34);
@@ -295,7 +294,10 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
       const lang = r.language.length > 14 ? `${r.language.slice(0, 13)}…` : r.language;
       t += ui(lang, 45, 21.8, 12, C.dim);
     }
-    s += ptext(state, 40, 27, colour);
+    // bottom line: stars and when it was last worked on, instead of the cat's mood
+    const ago = age < 1 ? 'TODAY' : age < 30 ? `${Math.floor(age)}D AGO` : age < 365 ? `${Math.floor(age / 30)}MO AGO` : `${Math.floor(age / 365)}Y AGO`;
+    s += ptext(ago, 40, 27, age <= WANDER_DAYS ? '#9fd38a' : C.dim);
+    if (r.stars > 0) s += ptext(fmt(r.stars), w - 6, 27, C.cream, 'r') + icon('star', w - 6 - ptextWidth(fmt(r.stars)) - 9, 27, C.gold);
     writeFileSync(`${OUTDIR}/cat-${slug(r.name)}.svg`, svg(h, s, t, ['idle0'], w));
   }
 }

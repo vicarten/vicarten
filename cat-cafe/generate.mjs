@@ -67,7 +67,7 @@ export async function loadRepos(user) {
     if (batch.length < 100) break;
   }
   return all
-    .filter((r) => !r.fork && !r.private && r.name.toLowerCase() !== user.toLowerCase())
+    .filter((r) => !r.fork && !r.private)
     .map((r) => ({ name: r.name, description: r.description, stars: r.stargazers_count, language: r.language, pushedAt: Date.parse(r.pushed_at) }));
 }
 
@@ -981,19 +981,21 @@ function photoMenu(sc, stats, weather, phase) {
     s += ptext('MENU', cx, head, P.gold, 'c') + N(bx + 8, head + 3, Math.max(0, bw / 2 - 26), 1, P.goldLo) + N(cx + 18, head + 3, Math.max(0, bw / 2 - 26), 1, P.goldLo);
     top = head + 12;
   }
-  // four short rows in 1.5x letters so they stay readable when GitHub shrinks the picture
+  // short rows in 1.5x letters so they stay readable when GitHub shrinks the picture
   const K = 1.5;
   const skyIcon = weather === 'clear' && phase === 'night' ? 'night' : weather;
   // each row is a short phrase; if it is too wide for the board it becomes icon + number
+  // only what matters about the work: how many repos, stars, and the main language
+  const LANG_SHORT = { JavaScript: 'JS', TypeScript: 'TS', 'Jupyter Notebook': 'JUPYTER', 'C++': 'C++', 'C#': 'C#' };
+  const lang = stats.topLang ? (LANG_SHORT[stats.topLang] || stats.topLang).toUpperCase() : '';
   const rows = [
     ['repo', fmt(stats.repos), 'REPOS'],
     ['star', fmt(stats.stars), 'STARS'],
-    ['paw', String(stats.awake), 'AWAKE'],
-    [skyIcon, SKYWORD[weather], ''],
+    ...(lang ? [['cup', lang, 'MOSTLY']] : []),
   ];
   const room = bw - 6;
   const lines = rows.map(([ic, value, unit]) => {
-    const phrase = unit ? `${value} ${unit}` : value;
+    const phrase = unit === 'MOSTLY' ? `MOSTLY ${value}` : unit ? `${value} ${unit}` : value;
     if (canPixelText(phrase) && ptextWidth(phrase, K) <= room) return { ic: null, v: phrase, w: ptextWidth(phrase, K) };
     let v = canPixelText(value) ? value : '?';
     while (ptextWidth(v, K) > room - 7 * K - 4 && v.length > 2) v = v.slice(0, -1);
