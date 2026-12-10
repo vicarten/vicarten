@@ -827,6 +827,9 @@ const PHOTO_STAGE = {
   ],
 };
 
+// name tags under the cats are off by default (too small to read once GitHub shrinks the picture);
+// CAFE_TAGS=on brings them back. The "Meet the cats" cards name every cat instead.
+const SHOW_TAGS = env.CAFE_TAGS === 'on';
 // name tag: a small dark pill with the language dot and the repo name
 function label(text, cx, y, colour, max = 16) {
   const name = text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -933,7 +936,7 @@ function buildCats(repos, runSeed) {
       `<g>${tip}<g transform="translate(${baseX} ${groundY})"><g class="p${id}">` +
       shadow +
       `<g class="d${id}"><g style="${breedStyle(breed)}">${groups}</g></g>${zz}` +
-      label(repo.name, 0, 14, collar) +
+      (SHOW_TAGS ? label(repo.name, 0, 14, collar) : '') +
       `</g></g></g>`;
     items.push({ y: groundY, svg });
   }
@@ -978,27 +981,33 @@ function photoMenu(sc, stats, weather, phase) {
     s += ptext('MENU', cx, head, P.gold, 'c') + N(bx + 8, head + 3, Math.max(0, bw / 2 - 26), 1, P.goldLo) + N(cx + 18, head + 3, Math.max(0, bw / 2 - 26), 1, P.goldLo);
     top = head + 12;
   }
+  // four short rows in 1.5x letters so they stay readable when GitHub shrinks the picture
+  const K = 1.5;
   const skyIcon = weather === 'clear' && phase === 'night' ? 'night' : weather;
+  // each row is a short phrase; if it is too wide for the board it becomes icon + number
   const rows = [
     ['repo', fmt(stats.repos), 'REPOS'],
     ['star', fmt(stats.stars), 'STARS'],
-    ['paw', `${stats.awake}/${stats.cats}`, 'AWAKE'],
-    ['cup', stats.topLang || 'TEA', ''],
-    [skyIcon, SKYWORD[weather], phase.toUpperCase()],
+    ['paw', String(stats.awake), 'AWAKE'],
+    [skyIcon, SKYWORD[weather], ''],
   ];
-  const room = bw - 8 - 10; // text room after the icon
+  const room = bw - 6;
   const lines = rows.map(([ic, value, unit]) => {
+    const phrase = unit ? `${value} ${unit}` : value;
+    if (canPixelText(phrase) && ptextWidth(phrase, K) <= room) return { ic: null, v: phrase, w: ptextWidth(phrase, K) };
     let v = canPixelText(value) ? value : '?';
-    while (ptextWidth(v) > room && v.length > 2) v = v.slice(0, -1);
-    const u = unit && ptextWidth(v) + 5 + ptextWidth(unit) <= room ? unit : '';
-    return { ic, v, u, w: 10 + ptextWidth(v) + (u ? 5 + ptextWidth(u) : 0) };
+    while (ptextWidth(v, K) > room - 7 * K - 4 && v.length > 2) v = v.slice(0, -1);
+    return { ic, v, w: 7 * K + 4 + ptextWidth(v, K) };
   });
-  const lx = x0 + Math.round((bw - Math.max(...lines.map((l) => l.w))) / 2);
-  lines.forEach(({ ic, v, u }, i) => {
-    const y = top + i * 10;
-    s += icon(ic, lx, y, ic === 'star' ? P.gold : P.chalkDim);
-    s += ptext(v, lx + 10, y, P.chalkLine);
-    if (u) s += ptext(u, lx + 10 + ptextWidth(v) + 5, y, P.chalkDim);
+  const step = 7 * K + 6;
+  const block = lines.length * step - 6;
+  const rt = sc.rowsTop ? Math.round(sc.rowsTop / 2) : top - 12;
+  const start = rt + Math.max(2, Math.round((y1 - rt - block) / 2));
+  lines.forEach(({ ic, v, w }, i) => {
+    const y = start + i * step;
+    const lx = x0 + Math.round((bw - w) / 2);
+    if (ic) s += `<g transform="translate(${lx} ${y}) scale(${K})">${icon(ic, 0, 0, ic === 'star' ? P.gold : P.chalkDim)}</g>`;
+    s += ptext(v, ic ? lx + 7 * K + 4 : lx, y, P.chalkLine, 'l', K);
   });
   return `<g transform="scale(2)">${s}</g>`;
 }
@@ -1114,8 +1123,7 @@ async function render(user, allRepos, nick) {
   const empty = repos.length ? '' : `<text x="${(photo ? BG_META.width : W) / 2}" y="390" class="t name" text-anchor="middle">no public repos yet, the cats are on their way</text>`;
 
   const CW = photo ? BG_META.width : W;
-  const CH = photo ? BG_META.height + 36 : H;
-  const FY = CH - 32; // footer top
+  const CH = photo ? BG_META.height : H;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CW}" height="${CH}" viewBox="0 0 ${CW} ${CH}" shape-rendering="crispEdges" role="img" aria-label="${esc(owner)} cat café: each cat is one of @${esc(user)}'s public repositories">
 <title>${esc(owner)} cat café · ${weather} ${phase}</title>
 <defs>
@@ -1165,9 +1173,6 @@ ${cats.css}
 ${photo ? photoScene(scene, stats, weather, phase, runSeed, owner) : `<g transform="scale(${PX})">${interior(phase, weather, stats, runSeed)}${lighting(phase, weather)}</g>`}
 ${cats.svg}
 ${empty}
-${R(0, FY, CW, 32, '#211530')}${R(0, FY, CW, 2, '#5b3b7e')}
-<text x="20" y="${FY + 20}" class="t foot strong">@${esc(user)} · ${weather}, ${phase}</text>
-<text x="${CW - 20}" y="${FY + 20}" class="t foot" text-anchor="end">every cat is a repo · dot = language · busy repos play, quiet ones lounge</text>
 </g>
 </svg>
 `;

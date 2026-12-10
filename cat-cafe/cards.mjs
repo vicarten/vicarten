@@ -59,7 +59,7 @@ async function loadProfile(login) {
   try {
     user = (await gql(`query($login:String!){user(login:$login){
       login name bio followers{totalCount} following{totalCount}
-      pinnedItems(first:4,types:REPOSITORY){nodes{...on Repository{name}}}
+      pinnedItems(first:6,types:REPOSITORY){nodes{...on Repository{name description stargazerCount pushedAt owner{login} primaryLanguage{name}}}}
       contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}`, { login })).user;
   } catch (e) {
     console.warn('GraphQL unavailable, using public pages instead:', String(e).slice(0, 120));
@@ -70,16 +70,19 @@ async function loadProfile(login) {
     for (const d of all) if (d.contributionCount) days[d.date] = d.contributionCount;
     start = all[0].date;
     end = all[all.length - 1].date;
-    pinned = user.pinnedItems.nodes.map((n) => n.name);
+    // every pinned repo (GitHub allows 6), with its own details, so repos the café leaves out
+    // (like this profile repo) still get a project card
+    pinned = user.pinnedItems.nodes.filter((n) => n && n.name).map((n) => ({
+      name: n.name, description: n.description, stars: n.stargazerCount, language: n.primaryLanguage?.name || null,
+      pushedAt: Date.parse(n.pushedAt), owner: n.owner?.login || login,
+    }));
   } else {
     const u = await gh(`/users/${login}`);
     user = { login: u.login, name: u.name, bio: u.bio, followers: { totalCount: u.followers }, following: { totalCount: u.following } };
     ({ days, start, end } = await scrapeCalendar(login));
   }
-  if (pinned.length < 4) {
-    const extra = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).map((r) => r.name).filter((n) => !pinned.includes(n));
-    pinned = pinned.concat(extra).slice(0, 4);
-  }
+  // nothing pinned yet: show the four best repos instead
+  if (!pinned.length) pinned = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).slice(0, 4);
   let commits = null;
   try { commits = (await gh(`/search/commits?q=author:${login}&per_page=1`)).total_count; } catch { /* leave it out */ }
   return {
@@ -105,7 +108,7 @@ const breeds = breedsFor(repos);
 const C = {
   // purples picked from the café walls, rug and cat tree, so the cards sit in the same room
   bg: '#211530', bg2: '#2c1c40', edge: '#5b3b7e', hi: '#35234c',
-  cream: '#f5e9f4', dim: '#b39cc8', faint: '#76618f', gold: P.gold,
+  cream: '#f5e9f4', dim: '#cdbbe0', faint: '#9682b0', gold: P.gold,
   levels: ['#2c1c40', '#4e2f72', '#7448a3', '#a874d4', '#e2b8ff'],
 };
 const UI = `ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace`;
@@ -207,7 +210,7 @@ const st = streaks(prof.days, prof.calendarStart, prof.calendarEnd);
   }
   let t = canPixelText(nameUp) ? '' : ui(nameUp, 12, 36, 26, C.cream, ' font-weight="700"');
   lines.forEach((ln, i) => { t += ui(ln, 12, 50 + i * 8, 13, C.cream); });
-  t += ui(`@${prof.login} · ${prof.followers} followers · ${prof.following} following · ${prof.totalRepos} public repos`, 12, 50 + (lines.length - 1) * 8 + 13, 10.5, C.dim);
+  t += ui(`@${prof.login} · ${prof.followers} followers · ${prof.following} following · ${prof.totalRepos} public repos`, 12, 50 + (lines.length - 1) * 8 + 13, 12, C.dim);
   writeFileSync(`${OUTDIR}/about.svg`, svg(h, s, t, ['idle0']));
 }
 
@@ -238,7 +241,11 @@ writeFileSync(`${OUTDIR}/title-projects.svg`, title('PROJECTS'));
 const slug = (name) => name.replace(/[^A-Za-z0-9._-]/g, '_');
 
 // ---------------------------------------------------------------- PROJECTS: one card per pinned repo
-const pinned = prof.pinned.map((n) => repos.find((r) => r.name === n)).filter(Boolean).slice(0, 4);
+const pinned = prof.pinned
+  .map((p) => (typeof p === 'string' ? repos.find((r) => r.name === p) : p))
+  .filter(Boolean).slice(0, 6);
+// a pinned repo that is not one of the café cats still gets a cat for its card
+for (const r of pinned) if (!breeds[r.name]) breeds[r.name] = BREEDS[[...r.name].reduce((n, ch) => n + ch.charCodeAt(0), 0) % BREEDS.length];
 {
   const month = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }).toUpperCase();
   for (const r of pinned) {
@@ -247,20 +254,25 @@ const pinned = prof.pinned.map((n) => repos.find((r) => r.name === n)).filter(Bo
     let t = '';
     s += N(x + 7, y + 7, 42, 42, C.bg2) + N(x + 7, y + 41, 42, 8, '#3a2654');
     s += cat('idle0', breeds[r.name], x + 28, y + 45);
-    t += ui(r.name.length > 24 ? `${r.name.slice(0, 23)}…` : r.name, x + 56, y + 15, 12.5, C.cream, ' font-weight="700"');
+    t += ui(r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name, x + 56, y + 14, 15, C.cream, ' font-weight="700"');
     const desc = r.description || 'no description yet';
     const lines = [''];
     for (const word of desc.split(' ')) {
-      if ((lines[lines.length - 1] + ' ' + word).trim().length > 38) lines.push(word);
+      if ((lines[lines.length - 1] + ' ' + word).trim().length > 30) lines.push(word);
       else lines[lines.length - 1] = (lines[lines.length - 1] + ' ' + word).trim();
     }
-    lines.slice(0, 2).forEach((ln, k) => { t += ui(ln + (k === 1 && lines.length > 2 ? '…' : ''), x + 56, y + 25 + k * 7, 10, r.description ? C.dim : C.faint); });
+    lines.slice(0, 2).forEach((ln, k) => { t += ui(ln + (k === 1 && lines.length > 2 ? '…' : ''), x + 56, y + 24 + k * 8, 12.5, C.dim); });
     s += icon('star', x + 56, y + 42, C.gold) + ptext(fmt(r.stars), x + 66, y + 42, C.cream);
     s += ptext(month(r.pushedAt), x + 66 + ptextWidth(fmt(r.stars)) + 10, y + 42, C.faint);
     if (r.language) {
-      const lw = (r.language.length * 6.1) / 2;
+      // keep the language clear of the date on the left
+      const dateEnd = x + 66 + ptextWidth(fmt(r.stars)) + 10 + ptextWidth(month(r.pushedAt)) + 6;
+      const fit = Math.floor((x + 200 - 8 - dateEnd) / 3.8);
+      if (r.language === 'Jupyter Notebook') r.language = 'Jupyter';
+      if (r.language.length > fit) r.language = `${r.language.slice(0, Math.max(1, fit - 1))}…`;
+      const lw = (r.language.length * 7.6) / 2;
       s += N(Math.round(x + 200 - lw - 8), y + 44, 4, 4, langColor(r.language));
-      t += ui(r.language, x + 200, y + 48, 10, C.dim, ' text-anchor="end"');
+      t += ui(r.language, x + 200, y + 48, 12.5, C.dim, ' text-anchor="end"');
     }
     writeFileSync(`${OUTDIR}/project-${slug(r.name)}.svg`, svg(ch, s, t, ['idle0'], w));
   }
@@ -277,11 +289,11 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
     let s = panel(0, 0, w, h);
     s += N(5, 5, 30, 30, C.bg2) + N(5, 30, 30, 5, '#3a2654');
     s += cat('idle0', breeds[r.name], 20, 34);
-    let t = ui(r.name.length > 18 ? `${r.name.slice(0, 17)}…` : r.name, 40, 13, 10.5, C.cream, ' font-weight="700"');
+    let t = ui(r.name.length > 15 ? `${r.name.slice(0, 14)}…` : r.name, 40, 13, 13, C.cream, ' font-weight="700"');
     if (r.language) {
       s += N(40, 18, 3, 3, langColor(r.language));
-      const lang = r.language.length > 18 ? `${r.language.slice(0, 17)}…` : r.language;
-      t += ui(lang, 45, 21.5, 9.5, C.dim);
+      const lang = r.language.length > 14 ? `${r.language.slice(0, 13)}…` : r.language;
+      t += ui(lang, 45, 21.8, 12, C.dim);
     }
     s += ptext(state, 40, 27, colour);
     writeFileSync(`${OUTDIR}/cat-${slug(r.name)}.svg`, svg(h, s, t, ['idle0'], w));
@@ -312,14 +324,14 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
     if (n && (!best || n > best.n)) best = { n, col };
     if (row === 0 && d.getUTCMonth() !== lastMonth && d.getUTCDate() <= 7) {
       lastMonth = d.getUTCMonth();
-      t += ui(d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), gx + col * 5, gy - 3, 9, C.faint);
+      t += ui(d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), gx + col * 5, gy - 3, 11, C.dim);
     }
   }
   // a cat naps on top of your busiest day
   if (best) s += cat('idle0', BREEDS[7], gx + best.col * 5 + 2, gy - 7);
   // legend
   C.levels.forEach((c, i) => { s += N(gx + 222 + i * 6, gy + 40, 4, 4, c); });
-  t += ui('less', gx + 208, gy + 44, 9, C.faint) + ui('more', gx + 254, gy + 44, 9, C.faint);
+  t += ui('less', gx + 204, gy + 45, 11, C.dim) + ui('more', gx + 254, gy + 45, 11, C.dim);
   // streak column
   const sx = 300;
   [['CURRENT STREAK', `${st.current} DAYS`], ['BEST STREAK', `${st.best} DAYS`], ['THIS YEAR', fmt(yearTotal)]].forEach(([label, v], i) => {
@@ -338,7 +350,9 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
   const base = `https://github.com/${slugRepo}/raw/cafe`;
   const profile = `https://github.com/${owner}`;
   const reposTab = `${profile}?tab=repositories`;
-  const repoUrl = (r) => `${profile}/${encodeURIComponent(r.name)}`;
+  const repoUrl = (r) => (r.owner && r.owner.toLowerCase() !== prof.login.toLowerCase()
+    ? `https://github.com/${r.owner}/${encodeURIComponent(r.name)}`
+    : `${profile}/${encodeURIComponent(r.name)}`);
   const img = (file, alt, width) => `<img src="${base}/${file}" alt="${esc(alt)}" width="${width}">`;
   const link = (href, inner) => `<a href="${href}">${inner}</a>`;
   const parts = {
