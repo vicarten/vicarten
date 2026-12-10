@@ -2,7 +2,7 @@ name: cat café
 
 on:
   schedule:
-    - cron: '17 */3 * * *'   # every 3 hours: new weather, time of day, fresh stats
+    - cron: '17 * * * *'
   workflow_dispatch:          # the "Run workflow" button
   push:
     branches: [main]
