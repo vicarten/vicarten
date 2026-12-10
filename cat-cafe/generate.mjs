@@ -701,17 +701,27 @@ function animateCat(id, segs, startDir, phase = 0) {
   const vis = {};
   let t = 0;
   let d = startDir;
+  const at = (x, y) => `transform:translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
   for (const s of segs) {
     if (s.x1 !== s.x0) d = s.x1 > s.x0 ? 1 : -1;
-    pos.push(`${pct(t)}%{transform:translateX(${s.x0.toFixed(1)}px)}`);
-    pos.push(`${pct(t + s.dur - 0.001)}%{transform:translateX(${s.x1.toFixed(1)}px)}`);
+    const y0 = s.y0 || 0, y1 = s.y1 || 0;
+    pos.push(`${pct(t)}%{${at(s.x0, y0)}}`);
+    if (s.arc) {
+      // a hop: a little parabola through a few keyframes
+      for (const u of [0.2, 0.4, 0.6, 0.8]) {
+        const x = s.x0 + (s.x1 - s.x0) * u;
+        const y = y0 + (y1 - y0) * u - 4 * s.arc * u * (1 - u);
+        pos.push(`${pct(t + s.dur * u)}%{${at(x, y)}}`);
+      }
+    }
+    pos.push(`${pct(t + s.dur - 0.001)}%{${at(s.x1, y1)}}`);
     dir.push(`${pct(t)}%{transform:scaleX(${d})}`);
     for (const a of new Set(segs.map((x) => x.act))) {
       (vis[a] ||= []).push(`${pct(t)}%{opacity:${a === s.act ? 1 : 0}}`);
     }
     t += s.dur;
   }
-  pos.push(`100%{transform:translateX(${segs[0].x0.toFixed(1)}px)}`);
+  pos.push(`100%{${at(segs[0].x0, segs[0].y0 || 0)}}`);
   const css = [
     `@keyframes p${id}{${pos.join('')}}`,
     `@keyframes d${id}{${dir.join('')}100%{transform:scaleX(${startDir})}}`,
@@ -788,6 +798,58 @@ function loungeScript(rand, roomy) {
   return segs;
 }
 
+// Perched cats don't just sit: they nap a while, hop down (step by step along the cat tree),
+// go eat at the bowl, play or roll on the floor, then climb back up. Coordinates are absolute
+// here and turned into offsets from the perch at the end.
+function excursionScript(rand, spot, floor) {
+  const abs = [];
+  const nap = (secs) => {
+    const pool = [['idle', 4], ['groom', 4.4], ['loaf', 6], ['sleep', 6], ['stretch', 2.2], ['idle', 3]];
+    let total = 0;
+    while (total < secs) {
+      const [act, d] = pick(rand, pool);
+      if (abs.length && abs[abs.length - 1].act === act) continue;
+      const dur = d * (0.8 + rand() * 0.4);
+      abs.push({ act, dur, x0: spot.x, x1: spot.x, y0: spot.y, y1: spot.y });
+      total += dur;
+    }
+  };
+  const path = [[spot.x, spot.y], ...(spot.down || [[spot.x + (rand() < 0.5 ? -40 : 40), floor.y]])];
+  const hop = (a, b) => {
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    abs.push({ act: 'jump', dur: 0.5 + dist / 500, x0: a[0], x1: b[0], y0: a[1], y1: b[1], arc: 30 + Math.max(0, a[1] - b[1]) * 0.25 });
+  };
+  const go = (x0, x1, y) => {
+    if (Math.abs(x1 - x0) < 2) return;
+    const act = Math.abs(x1 - x0) > 260 && rand() < 0.5 ? 'run' : 'walk';
+    abs.push({ act, dur: Math.abs(x1 - x0) / ACT[act].speed, x0, x1, y0: y, y1: y });
+  };
+  const stay = (act, secs, x, y) => abs.push({ act, dur: secs * (0.8 + rand() * 0.4), x0: x, x1: x, y0: y, y1: y });
+
+  nap(12 + rand() * 22);
+  for (let i = 1; i < path.length; i++) hop(path[i - 1], path[i]);
+  let [x] = path[path.length - 1];
+  const y = path[path.length - 1][1];
+  // a snack first (approach the bowl from the right so the cat faces it), then some fun
+  if (floor.bowl && rand() < 0.75) {
+    const ex = floor.bowl + 34;
+    if (x < ex + 20) { go(x, ex + 70, y); x = ex + 70; }
+    go(x, ex, y); x = ex;
+    stay('eat', 5, x, y);
+  }
+  for (let k = 0, n = rand() < 0.5 ? 1 : 2; k < n; k++) {
+    const nx = floor.minX + rand() * (floor.maxX - floor.minX);
+    go(x, nx, y); x = nx;
+    const [act, secs] = pick(rand, [['play', 4.8], ['roll', 2.6], ['pounce', 1.2], ['groom', 4.4], ['stretch', 2.2], ['cheer', 1.6], ['idle', 3]]);
+    stay(act, secs, x, y);
+  }
+  const land = path[path.length - 1][0];
+  go(x, land, y);
+  for (let i = path.length - 1; i > 0; i--) hop(path[i], path[i - 1]);
+  nap(16 + rand() * 22);
+  return abs.map((s) => ({ ...s, x0: s.x0 - spot.x, x1: s.x1 - spot.x, y0: s.y0 - spot.y, y1: s.y1 - spot.y }));
+}
+
 // ---------------------------------------------------------------- placing cats
 
 // Lounge spots for cats of older repos: centre x, surface y, room (px).
@@ -809,36 +871,35 @@ let STAGE = { w: W, lanes: LANES, lounge: LOUNGE, loungeScale: 2, floorScale: nu
 const PHOTO_STAGE = {
   // measured on the 1532x678 backgrounds: every y is the exact surface a cat stands or sits on
   w: 1532,
-  lanes: [616, 638, 660],          // the floor; leaves room for the name tags under the front row
+  lanes: [622, 646, 668],          // the floor, from the wall to the front edge
   loungeScale: 3,
   floorScale: 3,
   minX: 120,
   maxX: 1250,                      // stay left of the cat tree's base
+  bowl: 330,                       // food bowl on the floor, in front of the cabinet
+  // perches, each with its way down to the floor (hops, in order)
   lounge: [
-    { x: 560, y: 478, w: 112 },    // the long window sill
-    { x: 665, y: 478, w: 84 },
-    { x: 770, y: 478, w: 112 },
-    { x: 875, y: 478, w: 84 },
-    { x: 960, y: 478, w: 84 },
-    { x: 1425, y: 262, w: 84 },    // cat tree: top platform
-    { x: 1320, y: 382, w: 84 },    // cat tree: middle platform
-    { x: 1250, y: 588, w: 112 },   // the round pouf
-    { x: 1398, y: 524, w: 84 },    // cat tree: lower platform
+    { x: 600, y: 478, w: 112, down: [[640, 640]] },                        // window sill
+    { x: 780, y: 478, w: 112, down: [[740, 640]] },
+    { x: 950, y: 478, w: 84, down: [[990, 640]] },
+    { x: 1425, y: 262, w: 84, down: [[1330, 382], [1395, 524], [1240, 644]] }, // cat tree: top
+    { x: 1320, y: 382, w: 84, down: [[1395, 524], [1240, 644]] },              // cat tree: middle
+    { x: 1250, y: 588, w: 112, down: [[1190, 644]] },                        // the round pouf
+    { x: 1398, y: 524, w: 84, down: [[1240, 644]] },                         // cat tree: lower
   ],
 };
 
-// name tags under the cats are off by default (too small to read once GitHub shrinks the picture);
-// CAFE_TAGS=on brings them back. The "Meet the cats" cards name every cat instead.
-const SHOW_TAGS = env.CAFE_TAGS === 'on';
-// name tag: a small dark pill with the language dot and the repo name
-function label(text, cx, y, colour, max = 16) {
+// name tag: a dark pill with the language dot and the repo name, floating over the cat's head,
+// big enough to read when GitHub shrinks the picture. CAFE_TAGS=off hides them.
+const SHOW_TAGS = env.CAFE_TAGS !== 'off';
+function label(text, cx, y, colour, max = 14) {
   const name = text.length > max ? `${text.slice(0, max - 1)}…` : text;
-  const w = Math.round(name.length * 6 + 22);
+  const w = Math.round(name.length * 10.9 + 38);
   const x = Math.round(cx - w / 2);
   return `<g class="t">` +
-    `<rect x="${x}" y="${y - 7}" width="${w}" height="14" rx="7" fill="#1e1219" opacity=".72"/>` +
-    `<rect x="${x + 6}" y="${y - 3}" width="6" height="6" rx="3" fill="${colour}"/>` +
-    `<text x="${x + 16}" y="${y + 3.5}" class="name">${esc(name)}</text></g>`;
+    `<rect x="${x}" y="${y - 13}" width="${w}" height="26" rx="13" fill="#1a1024" opacity=".82"/>` +
+    `<rect x="${x + 10}" y="${y - 5}" width="10" height="10" rx="5" fill="${colour}"/>` +
+    `<text x="${x + 27}" y="${y + 6}" class="name">${esc(name)}</text></g>`;
 }
 
 // which breed each repo gets (same rule the café uses), for other cards
@@ -893,7 +954,7 @@ function buildCats(repos, runSeed) {
     if (!active && !stroll) {
       const spot = spots[lounge++];
       scale = STAGE.loungeScale;
-      segs = loungeScript(rand, spot.w >= 110);
+      segs = spot.down || STAGE.bowl ? excursionScript(rand, spot, { y: 640, minX: STAGE.minX ?? 60, maxX: STAGE.maxX ?? STAGE.w - 60, bowl: STAGE.bowl }) : loungeScript(rand, spot.w >= 110);
       baseX = spot.x;
       groundY = spot.y;
     } else {
@@ -936,7 +997,7 @@ function buildCats(repos, runSeed) {
       `<g>${tip}<g transform="translate(${baseX} ${groundY})"><g class="p${id}">` +
       shadow +
       `<g class="d${id}"><g style="${breedStyle(breed)}">${groups}</g></g>${zz}` +
-      (SHOW_TAGS ? label(repo.name, 0, 14, collar) : '') +
+      (SHOW_TAGS ? label(repo.name, 0, STAGE.floorScale ? -76 : 14, collar) : '') +
       `</g></g></g>`;
     items.push({ y: groundY, svg });
   }
@@ -1081,11 +1142,21 @@ function photoSign(sc, owner) {
   return '';
 }
 
+// a little food bowl with kibble, where the cats come to eat (feet line y, screen px)
+function foodBowl(cx, y) {
+  const p = 4;
+  const r = (x, yy, w, h, c) => `<rect x="${cx + x * p}" y="${y + yy * p}" width="${w * p}" height="${h * p}" fill="${c}"/>`;
+  return `<g>${r(-8, -1, 16, 1, '#1a1024')}` +
+    r(-7, -5, 14, 4, '#8e5cc0') + r(-8, -6, 16, 2, '#b27ee0') + r(-6, -2, 12, 1, '#6c4294') +
+    r(-6, -7, 12, 1, '#7a4a2a') + r(-5, -8, 3, 1, '#a8693e') + r(-1, -8, 3, 1, '#c27f4c') + r(3, -8, 2, 1, '#a8693e') +
+    r(-2, -4, 4, 1, '#e6c1ff') + `</g>`;
+}
+
 function photoScene(name, stats, weather, phase, seed, owner) {
   const sc = BG_META.scenes[name];
   const png = readFileSync(new URL(sc.file, BG_DIR)).toString('base64');
   return `<image width="${BG_META.width}" height="${BG_META.height}" style="image-rendering:crisp-edges;image-rendering:pixelated" href="data:image/png;base64,${png}"/>` +
-    photoWeather(weather, seed, name) + photoMenu(sc, stats, weather, phase) + photoSign(sc, owner);
+    photoWeather(weather, seed, name) + photoMenu(sc, stats, weather, phase) + photoSign(sc, owner) + (STAGE.bowl ? foodBowl(STAGE.bowl, 646) : '');
 }
 
 // ================================================================ assemble
@@ -1134,7 +1205,7 @@ ${spriteDefs(cats.used)}
 </defs>
 <style>
 .t{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace}
-.name{font-size:10px;fill:#fbeedd}
+.name{font-size:${photo ? 18 : 10}px;font-weight:700;fill:#fbeedd}
 .name.hot{fill:#ffd27a}
 .chalk{fill:#e9efe6}.dim{fill:#b9c7bf}
 .foot{font-size:11px;fill:#b39cc8}.strong{fill:#f5e9f4;font-weight:700}
