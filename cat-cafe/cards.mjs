@@ -35,22 +35,12 @@ async function gql(query, variables) {
   return j.data;
 }
 
-// public contribution calendar, read from the profile page (no token needed)
-async function scrapeCalendar(login) {
-  const html = await (await fetch(`https://github.com/users/${login}/contributions`, { headers: { 'User-Agent': 'cat-cafe' } })).text();
-  const tips = {};
-  for (const m of html.matchAll(/<tool-tip[^>]*for="([^"]+)"[^>]*>([^<]*)<\/tool-tip>/g)) tips[m[1]] = parseInt(m[2], 10) || 0;
-  const days = {};
-  const dates = [];
-  for (const m of html.matchAll(/<td\b[^>]*>/g)) {
-    const date = m[0].match(/data-date="([^"]+)"/)?.[1];
-    const id = m[0].match(/\bid="([^"]+)"/)?.[1];
-    if (!date) continue;
-    dates.push(date);
-    if (tips[id]) days[date] = tips[id];
-  }
-  dates.sort();
-  return { days, start: dates[0], end: dates[dates.length - 1] };
+// No GraphQL (no token): leave the calendar empty rather than reading GitHub's web pages,
+// so the café only ever uses GitHub's official API.
+function emptyCalendar() {
+  const end = new Date().toISOString().slice(0, 10);
+  const start = new Date(Date.now() - 364 * 864e5).toISOString().slice(0, 10);
+  return { days: {}, start, end };
 }
 
 async function loadProfile(login) {
@@ -62,7 +52,7 @@ async function loadProfile(login) {
       pinnedItems(first:6,types:REPOSITORY){nodes{...on Repository{name description stargazerCount pushedAt owner{login} primaryLanguage{name}}}}
       contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}`, { login })).user;
   } catch (e) {
-    console.warn('GraphQL unavailable, using public pages instead:', String(e).slice(0, 120));
+    console.warn('GraphQL unavailable, the activity calendar will be empty:', String(e).slice(0, 120));
   }
   let days = {}, start, end, pinned = [];
   if (user) {
@@ -79,7 +69,7 @@ async function loadProfile(login) {
   } else {
     const u = await gh(`/users/${login}`);
     user = { login: u.login, name: u.name, bio: u.bio, followers: { totalCount: u.followers }, following: { totalCount: u.following } };
-    ({ days, start, end } = await scrapeCalendar(login));
+    ({ days, start, end } = emptyCalendar());
   }
   // nothing pinned yet: show the four best repos instead
   if (!pinned.length) pinned = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).slice(0, 4);
