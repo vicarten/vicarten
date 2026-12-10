@@ -871,7 +871,7 @@ let STAGE = { w: W, lanes: LANES, lounge: LOUNGE, loungeScale: 2, floorScale: nu
 const PHOTO_STAGE = {
   // measured on the 1532x678 backgrounds: every y is the exact surface a cat stands or sits on
   w: 1532,
-  lanes: [622, 646, 668],          // the floor, from the wall to the front edge
+  lanes: [600, 616, 630],          // the floor; leaves room for the name tags under the front row
   loungeScale: 3,
   floorScale: 3,
   minX: 120,
@@ -879,27 +879,27 @@ const PHOTO_STAGE = {
   bowl: 330,                       // food bowl on the floor, in front of the cabinet
   // perches, each with its way down to the floor (hops, in order)
   lounge: [
-    { x: 600, y: 478, w: 112, down: [[640, 640]] },                        // window sill
-    { x: 780, y: 478, w: 112, down: [[740, 640]] },
-    { x: 950, y: 478, w: 84, down: [[990, 640]] },
-    { x: 1425, y: 262, w: 84, down: [[1330, 382], [1395, 524], [1240, 644]] }, // cat tree: top
-    { x: 1320, y: 382, w: 84, down: [[1395, 524], [1240, 644]] },              // cat tree: middle
-    { x: 1250, y: 588, w: 112, down: [[1190, 644]] },                        // the round pouf
-    { x: 1398, y: 524, w: 84, down: [[1240, 644]] },                         // cat tree: lower
+    { x: 600, y: 478, w: 112, down: [[640, 616]] },                        // window sill
+    { x: 780, y: 478, w: 112, down: [[740, 616]] },
+    { x: 950, y: 478, w: 84, down: [[990, 616]] },
+    { x: 1425, y: 262, w: 84, down: [[1330, 382], [1395, 524], [1240, 616]] }, // cat tree: top
+    { x: 1320, y: 382, w: 84, down: [[1395, 524], [1240, 616]] },              // cat tree: middle
+    { x: 1250, y: 588, w: 112, down: [[1190, 616]] },                        // the round pouf
+    { x: 1398, y: 524, w: 84, down: [[1240, 616]] },                         // cat tree: lower
   ],
 };
 
-// name tag: a dark pill with the language dot and the repo name, floating over the cat's head,
+// name tag: a dark pill with the language dot and the repo name, under the cat's feet,
 // big enough to read when GitHub shrinks the picture. CAFE_TAGS=off hides them.
 const SHOW_TAGS = env.CAFE_TAGS !== 'off';
 function label(text, cx, y, colour, max = 14) {
   const name = text.length > max ? `${text.slice(0, max - 1)}…` : text;
-  const w = Math.round(name.length * 10.9 + 38);
+  const w = Math.round(name.length * 12.1 + 40);
   const x = Math.round(cx - w / 2);
   return `<g class="t">` +
-    `<rect x="${x}" y="${y - 13}" width="${w}" height="26" rx="13" fill="#1a1024" opacity=".82"/>` +
-    `<rect x="${x + 10}" y="${y - 5}" width="10" height="10" rx="5" fill="${colour}"/>` +
-    `<text x="${x + 27}" y="${y + 6}" class="name">${esc(name)}</text></g>`;
+    `<rect x="${x}" y="${y - 15}" width="${w}" height="30" rx="15" fill="#1a1024" opacity=".85"/>` +
+    `<rect x="${x + 11}" y="${y - 6}" width="12" height="12" rx="6" fill="${colour}"/>` +
+    `<text x="${x + 30}" y="${y + 7}" class="name">${esc(name)}</text></g>`;
 }
 
 // which breed each repo gets (same rule the café uses), for other cards
@@ -954,7 +954,7 @@ function buildCats(repos, runSeed) {
     if (!active && !stroll) {
       const spot = spots[lounge++];
       scale = STAGE.loungeScale;
-      segs = spot.down || STAGE.bowl ? excursionScript(rand, spot, { y: 640, minX: STAGE.minX ?? 60, maxX: STAGE.maxX ?? STAGE.w - 60, bowl: STAGE.bowl }) : loungeScript(rand, spot.w >= 110);
+      segs = spot.down || STAGE.bowl ? excursionScript(rand, spot, { y: 616, minX: STAGE.minX ?? 60, maxX: STAGE.maxX ?? STAGE.w - 60, bowl: STAGE.bowl }) : loungeScript(rand, spot.w >= 110);
       baseX = spot.x;
       groundY = spot.y;
     } else {
@@ -997,7 +997,7 @@ function buildCats(repos, runSeed) {
       `<g>${tip}<g transform="translate(${baseX} ${groundY})"><g class="p${id}">` +
       shadow +
       `<g class="d${id}"><g style="${breedStyle(breed)}">${groups}</g></g>${zz}` +
-      (SHOW_TAGS ? label(repo.name, 0, STAGE.floorScale ? -76 : 14, collar) : '') +
+      (SHOW_TAGS ? label(repo.name, 0, STAGE.floorScale ? 26 : 14, collar) : '') +
       `</g></g></g>`;
     items.push({ y: groundY, svg });
   }
@@ -1156,7 +1156,7 @@ function photoScene(name, stats, weather, phase, seed, owner) {
   const sc = BG_META.scenes[name];
   const png = readFileSync(new URL(sc.file, BG_DIR)).toString('base64');
   return `<image width="${BG_META.width}" height="${BG_META.height}" style="image-rendering:crisp-edges;image-rendering:pixelated" href="data:image/png;base64,${png}"/>` +
-    photoWeather(weather, seed, name) + photoMenu(sc, stats, weather, phase) + photoSign(sc, owner) + (STAGE.bowl ? foodBowl(STAGE.bowl, 646) : '');
+    photoWeather(weather, seed, name) + photoMenu(sc, stats, weather, phase) + photoSign(sc, owner) + (STAGE.bowl ? foodBowl(STAGE.bowl, 618) : '');
 }
 
 // ================================================================ assemble
@@ -1205,7 +1205,7 @@ ${spriteDefs(cats.used)}
 </defs>
 <style>
 .t{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace}
-.name{font-size:${photo ? 18 : 10}px;font-weight:700;fill:#fbeedd}
+.name{font-size:${photo ? 20 : 10}px;font-weight:700;fill:#fbeedd}
 .name.hot{fill:#ffd27a}
 .chalk{fill:#e9efe6}.dim{fill:#b9c7bf}
 .foot{font-size:11px;fill:#b39cc8}.strong{fill:#f5e9f4;font-weight:700}
