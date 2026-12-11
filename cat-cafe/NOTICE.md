@@ -3,7 +3,8 @@
 ## How this was made
 
 - **Code** (`generate.mjs`, `cards.mjs`, `avatar.py`, the workflow): written with the help of Claude (Anthropic) and arranged, directed and edited by Victoria Ten.
-- **Café backgrounds** (`backgrounds/*.png`): generated with ChatGPT (OpenAI) from Victoria Ten's prompts. Then edited: the sign, menu board and small details were painted over and replaced with live text.
+- **Café room** (`backgrounds/room.png`): generated with ChatGPT (OpenAI) from Victoria Ten's prompts. Edited: the window glass was cut out, and the sign and menu board get live text.
+- **Window views** (`backgrounds/views/*.png`): generated with ChatGPT (OpenAI) from Victoria Ten's prompts, then trimmed to the window's shape. Rain, snow, lightning and holiday effects are drawn by the café's code.
 - **Cat sprites** (`sprites.json`): cut from a cat sheet generated with ChatGPT (OpenAI), redrawn as pixel art and recoloured into breed palettes.
 - **Profile avatar**: drawn from Victoria Ten's own GitHub profile picture, which was generated with ChatGPT (OpenAI).
 - **Pixel font** used on the menu and cards: drawn for this project.

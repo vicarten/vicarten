@@ -91,7 +91,6 @@ export function daysAgo(t, now = Date.now()) {
   return Math.max(0, Math.round(day(now) - day(t)));
 }
 
-
 function sampleRepos() {
   const d = (n) => Date.now() - n * DAY;
   return [
@@ -196,9 +195,12 @@ async function pickWeather(season, seed) {
     console.warn('live weather unavailable, picking random weather');
   }
   const r = rng(seed)();
-  const table = season === 'winter'
-    ? [['clear', 0.3], ['cloudy', 0.2], ['snow', 0.3], ['fog', 0.1], ['rain', 0.1]]
-    : [['clear', 0.38], ['cloudy', 0.22], ['rain', 0.24], ['storm', 0.07], ['fog', 0.09]];
+  const table = {
+    winter: [['clear', 0.36], ['cloudy', 0.14], ['snow', 0.38], ['fog', 0.08], ['rain', 0.04]],
+    autumn: [['clear', 0.36], ['cloudy', 0.14], ['rain', 0.32], ['storm', 0.07], ['fog', 0.11]],
+    spring: [['clear', 0.46], ['cloudy', 0.14], ['rain', 0.26], ['storm', 0.04], ['fog', 0.1]],
+    summer: [['clear', 0.58], ['cloudy', 0.1], ['rain', 0.14], ['storm', 0.12], ['fog', 0.06]],
+  }[season];
   let acc = 0;
   for (const [w, p] of table) if ((acc += p) >= r) return w;
   return 'clear';
@@ -975,7 +977,7 @@ function buildCats(repos, runSeed) {
     if (!active && !stroll) {
       const spot = spots[lounge++];
       scale = STAGE.loungeScale;
-      segs = spot.down || STAGE.bowl ? excursionScript(rand, spot, { y: 616, minX: STAGE.minX ?? 60, maxX: STAGE.maxX ?? STAGE.w - 60, bowl: STAGE.bowl }) : loungeScript(rand, spot.w >= 110);
+      segs = spot.down || STAGE.bowl ? excursionScript(rand, spot, { y: STAGE.floorY || 616, minX: STAGE.minX ?? 60, maxX: STAGE.maxX ?? STAGE.w - 60, bowl: STAGE.bowl }) : loungeScript(rand, spot.w >= 110);
       baseX = spot.x;
       groundY = spot.y;
     } else {
@@ -1032,18 +1034,187 @@ function buildCats(repos, runSeed) {
 
 const BG_DIR = new URL('./backgrounds/', import.meta.url);
 const BG_META = (() => { try { return JSON.parse(readFileSync(new URL('meta.json', BG_DIR), 'utf8')); } catch { return null; } })();
-const PHOTO_WIN = { x: 388, y: 102, w: 760, h: 366 }; // window glass in the backgrounds (screen px)
+const PHOTO_WIN = BG_META?.window || { x: 390, y: 106, w: 756, h: 356 }; // window glass (screen px)
 
-// pick the background for the moment: weather first, then the holidays, then season and time of day
-function chooseScene(phase, weather, season, month, hour) {
-  if (weather === 'rain' || weather === 'storm') return 'rain';
-  if (weather === 'fog' || weather === 'cloudy') return 'fog';
-  if (weather === 'snow') return 'snow';
-  if (phase === 'night') return season === 'winter' ? 'snow' : 'night';
-  if (phase === 'dawn') return 'fog';
-  if (phase === 'sunset') return 'sunset';
-  return season === 'winter' ? 'snow' : 'day';
+// ---- the date, for holidays and the moon (CAFE_DATE=YYYY-MM-DD to test a day)
+function localDate() {
+  if (env.CAFE_DATE) { const [y, m, d] = env.CAFE_DATE.split('-').map(Number); return { y, m, d }; }
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: env.CAFE_TZ || 'UTC' })
+      .formatToParts(new Date()).map((x) => [x.type, x.value]));
+    return { y: Number(p.year), m: Number(p.month), d: Number(p.day) };
+  } catch {
+    const n = new Date(); return { y: n.getUTCFullYear(), m: n.getUTCMonth() + 1, d: n.getUTCDate() };
+  }
 }
+// 0 = new moon, 0.5 = full moon
+function moonPhase({ y, m, d }) {
+  const syn = 29.530588853;
+  const days = (Date.UTC(y, m - 1, d, 12) - Date.UTC(2000, 0, 6, 18, 14)) / 864e5;
+  return (((days % syn) + syn) % syn) / syn;
+}
+const holidayOf = ({ m, d }, hour) =>
+  (m === 10 && d >= 15) ? 'halloween'
+    : (m === 12 && d === 31 && hour >= 18) || (m === 1 && d === 1 && hour < 3) ? 'newyear'
+      : m === 12 ? 'december' : null;
+
+// little pixel pictures: one character per pixel, '.' is empty
+function pixmap(rows, colours, x, y, p) {
+  let s = '';
+  rows.forEach((row, j) => {
+    let i = 0;
+    while (i < row.length) {
+      const ch = row[i];
+      let e = i + 1;
+      while (e < row.length && row[e] === ch) e++;
+      if (colours[ch]) s += `<rect x="${x + i * p}" y="${y + j * p}" width="${(e - i) * p}" height="${p}" fill="${colours[ch]}"/>`;
+      i = e;
+    }
+  });
+  return s;
+}
+const BAT = ['x.........x', 'xx..x.x..xx', '.xxxxxxxxx.', '...x...x...'];
+const BAT2 = ['...........', 'x...x.x...x', 'xxxxxxxxxxx', '...x...x...'];
+const PUMPKIN = ['....gg.....', '.ooOoooOoo.', 'ooOoooooOoo', 'oO.y.o.y.Oo', 'oOoooooooOo', 'oO.yyyyy.Oo', 'ooOy.y.yOoo', '.ooOoooOoo.', '..ooooooo..'];
+
+// ---- the sky behind the buildings: stars, moon, sun, rainbow, shooting stars, lightning, fireworks, bats
+function skyFx(time, weather, season, date, holiday, rand) {
+  const W = PHOTO_WIN;
+  let s = '';
+  // twinkling stars on clear winter nights (that view's painted snowflakes were removed)
+  if (time === 'night' && season === 'winter' && weather === 'clear') {
+    for (let i = 0; i < 34; i++) {
+      const x = W.x + Math.floor(rand() * W.w / 2) * 2, y = W.y + Math.floor(rand() * W.h * 0.22) * 2;
+      s += `<rect class="tw2" style="animation-delay:-${(rand() * 3).toFixed(1)}s" x="${x}" y="${y}" width="${rand() < 0.3 ? 4 : 2}" height="${rand() < 0.3 ? 4 : 2}" fill="#fff6dc"/>`;
+    }
+  }
+  // shooting stars on clear nights
+  if (time === 'night' && weather === 'clear') {
+    for (let k = 0; k < 2; k++) {
+      const x = W.x + W.w * (0.35 + rand() * 0.5), y = W.y + 16 + rand() * 50, d = 9 + k * 6 + rand() * 4;
+      s += `<g class="shoot" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s"><path d="M${x.toFixed(0)} ${y.toFixed(0)}l46 -16" stroke="#fff6d8" stroke-width="2" opacity=".9"/><rect x="${(x - 2).toFixed(0)}" y="${(y - 2).toFixed(0)}" width="4" height="4" fill="#ffffff"/></g>`;
+    }
+  }
+  // storms: a lightning bolt and a flash of the whole sky, on and off
+  if (weather === 'storm') {
+    const x = W.x + W.w * (0.38 + rand() * 0.25), y0 = W.y + 10;
+    const zig = [[0, 0], [-26, 70], [-4, 70], [-36, 150], [-12, 150], [-50, 236]];
+    const d = zig.map(([dx, dy], i) => `${i ? 'L' : 'M'}${(x + dx).toFixed(0)} ${y0 + dy}`).join('');
+    s += `<g class="bolt"><path d="${d}" stroke="#b9d4ff" stroke-width="14" fill="none" opacity=".35"/><path d="${d}" stroke="#e6f0ff" stroke-width="7" fill="none"/><path d="${d}" stroke="#ffffff" stroke-width="3" fill="none"/></g>`;
+    s += `<rect class="flash" x="${W.x}" y="${W.y}" width="${W.w}" height="${W.h}" fill="#e8f0ff"/>`;
+  }
+  if (holiday === 'newyear' && time === 'night') {
+    ['#ff6b8a', '#ffd25a', '#7ad8ff', '#b88cff', '#8cff9a', '#ff9a5a'].forEach((c, k) => {
+      const x = W.x + W.w * (0.3 + rand() * 0.6), y = W.y + 40 + rand() * 80, d = 2.4 + rand() * 1.6;
+      let dots = '';
+      for (let a = 0; a < 16; a++) {
+        const an = (a / 16) * 2 * Math.PI;
+        for (const [rr, sz] of [[48, 6], [30, 4]]) dots += `<rect x="${(Math.cos(an) * rr - sz / 2).toFixed(0)}" y="${(Math.sin(an) * rr - sz / 2).toFixed(0)}" width="${sz}" height="${sz}" fill="${c}"/>`;
+      }
+      s += `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})"><g class="burst" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(k * 0.7).toFixed(1)}s">${dots}<rect x="-3" y="-3" width="6" height="6" fill="#ffffff"/></g></g>`;
+    });
+  }
+  if (holiday === 'halloween') {
+    const c = time === 'day' ? '#3a2a44' : '#120c1a';
+    for (let k = 0; k < 4; k++) {
+      const y = W.y + 30 + rand() * W.h * 0.35, d = 10 + rand() * 8;
+      s += `<g class="bat" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s"><g transform="translate(${W.x - 40} ${y.toFixed(0)})"><g class="flapA">${pixmap(BAT, { x: c }, 0, 0, 3)}</g><g class="flapB">${pixmap(BAT2, { x: c }, 0, 0, 3)}</g></g></g>`;
+    }
+  }
+  return s;
+}
+
+// ---- in front of the city but behind the glass: rain, snow, petals, leaves, fireflies, fog
+function weatherFx(season, time, weather, rand) {
+  const W = PHOTO_WIN;
+  let s = '';
+  const top = (w = 0) => `x="${W.x + Math.floor(rand() * (W.w + w))}" y="${W.y - 14}"`;
+  if (weather === 'rain' || weather === 'storm') {
+    for (let i = 0; i < (weather === 'storm' ? 90 : 60); i++) {
+      const d = 0.5 + rand() * 0.3;
+      s += `<rect class="prain" style="animation-duration:${d.toFixed(2)}s;animation-delay:-${(rand() * d).toFixed(2)}s" ${top(30)} width="2" height="12" fill="#d8e6f8" opacity=".5"/>`;
+    }
+  }
+  if (weather === 'snow') {
+    for (let i = 0; i < 60; i++) {
+      const d = 6 + rand() * 5;
+      s += `<rect class="psnow" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s" ${top()} width="4" height="4" fill="#ffffff" opacity=".9"/>`;
+    }
+  }
+  const calm = !['rain', 'storm', 'snow'].includes(weather);
+  // petals and leaves: little pixel shapes that tumble (flip) and drift sideways in the breeze,
+  // so they never read as snow
+  const drifters = (n, shapes, palettes, minD, spanD) => {
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      const d = minD + rand() * spanD;
+      const x = W.x - 80 + Math.floor(rand() * (W.w - 40)), y = W.y - 20 - Math.floor(rand() * 40);
+      const shape = shapes[i % shapes.length], pal = palettes[i % palettes.length];
+      const flip = (1.1 + rand() * 1.2).toFixed(1);
+      out += `<g class="drift2" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s"><g transform="translate(${x} ${y})"><g class="tumble" style="animation-duration:${flip}s;animation-delay:-${(rand() * 2).toFixed(1)}s">${pixmap(shape, pal, -8, -6, 4)}</g></g></g>`;
+    }
+    return out;
+  };
+  if (season === 'spring' && calm) {
+    const PETAL = [['.ab.', 'abbc', '.bc.'], ['.aa..', 'abbbc', '..bc.']];
+    s += drifters(30, PETAL, [{ a: '#ffe4ef', b: '#f9a8c8', c: '#e07aa3' }, { a: '#fff0f6', b: '#ffc2da', c: '#ec8fb5' }], 11, 7);
+  }
+  if (season === 'autumn' && weather !== 'snow') {
+    const LEAF = [['..a.', '.abb', 'abbc', '.bc.', 'c...'], ['.aa.', 'abbc', 'abbc', '.cc.']];
+    s += drifters(16, LEAF, [{ a: '#f2a03a', b: '#d9572b', c: '#8c3a1e' }, { a: '#f6cf55', b: '#e8902e', c: '#9a5a1c' }, { a: '#e86a4a', b: '#c23a2a', c: '#7a2418' }], 9, 6);
+  }
+  if (season === 'summer' && time === 'night' && calm) {
+    for (let i = 0; i < 14; i++) {
+      const x = W.x + 20 + rand() * (W.w - 40), y = W.y + W.h * (0.45 + rand() * 0.5), d = 6 + rand() * 5;
+      s += `<g transform="translate(${x.toFixed(0)} ${y.toFixed(0)})"><g class="ffly" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s"><g class="fglow" style="animation-delay:-${(rand() * 2).toFixed(1)}s"><circle r="6" fill="#fff59a" opacity=".25"/><rect x="-2" y="-2" width="4" height="4" fill="#fff8b0"/></g></g></g>`;
+    }
+  }
+  if (weather === 'fog') {
+    s += `<filter id="mist" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>`;
+    s += `<rect x="${W.x}" y="${W.y}" width="${W.w}" height="${W.h}" fill="#e6e1ef" opacity=".22"/>`;
+    for (let i = 0; i < 7; i++) {
+      const y = W.y + W.h * (0.25 + 0.1 * i) , rx = 160 + rand() * 120, d = 40 + rand() * 30;
+      s += `<g class="mistdrift" style="animation-duration:${d.toFixed(0)}s;animation-delay:-${(rand() * d).toFixed(0)}s"><ellipse cx="${W.x - rx}" cy="${y.toFixed(0)}" rx="${rx.toFixed(0)}" ry="${(18 + rand() * 16).toFixed(0)}" fill="#f1edf7" opacity="${(0.35 + rand() * 0.25).toFixed(2)}" filter="url(#mist)"/></g>`;
+    }
+  }
+  return s;
+}
+
+// ---- inside the room, in front: the fire's glow, string lights, pumpkins
+function roomFx(season, time, holiday, rand) {
+  let s = '';
+  const F = BG_META.fire;
+  if (season === 'winter' && F) {
+    s += `<circle class="fireglow" cx="${F.x}" cy="${F.y}" r="80" fill="#ff9a3c"/>`;
+    for (let k = 0; k < 4; k++) {
+      const d = 1.8 + rand() * 1.2;
+      s += `<rect class="spark" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s" x="${F.x - 20 + Math.floor(rand() * 40)}" y="${F.y - 10}" width="3" height="3" fill="#ffd36a"/>`;
+    }
+  }
+  if (holiday === 'december' || holiday === 'newyear') {
+    const W = PHOTO_WIN, x0 = W.x - 10, x1 = W.x + W.w + 10, y = W.y - 10;
+    const n = 18, step = (x1 - x0) / n;
+    let wire = `M${x0} ${y}`, bulbs = '';
+    for (let i = 0; i < n; i++) {
+      const a = x0 + i * step, b = a + step;
+      wire += ` Q${(a + b) / 2} ${y + 22} ${b} ${y}`;
+      const bx = Math.round(a + step / 2), by = y + 11;
+      const c = ['#ff5a6e', '#ffd25a', '#6ad2ff', '#8cff8a', '#d58cff'][i % 5];
+      bulbs += `<g class="bulb${i % 2 ? '2' : ''}"><rect x="${bx - 3}" y="${by}" width="6" height="8" fill="${c}"/><circle cx="${bx}" cy="${by + 5}" r="7" fill="${c}" opacity=".3"/></g><rect x="${bx - 2}" y="${by - 3}" width="4" height="3" fill="#2a1d24"/>`;
+    }
+    s += `<path d="${wire}" stroke="#2a1d24" stroke-width="2" fill="none"/>${bulbs}`;
+  }
+  if (holiday === 'halloween') {
+    const glow = time === 'night' || time === 'sunset';
+    const col = { g: '#5a8a3a', o: '#e8782a', O: '#b8521c', y: glow ? '#ffd45a' : '#4a2410' };
+    for (const [x, y] of BG_META.pumpkins || [[268, 450], [1010, 452]]) {
+      if (glow) s += `<circle cx="${x + 22}" cy="${y + 20}" r="26" fill="#ffb347" opacity=".22"/>`;
+      s += pixmap(PUMPKIN, col, x, y, 4);
+    }
+  }
+  return s;
+}
+
 
 // the live menu, drawn over the board in the background (native units, drawn at 2x).
 // When the painting keeps its own "MENU" heading (rowsTop), only the rows are drawn, centred under it.
@@ -1094,32 +1265,6 @@ function photoMenu(sc, stats, weather, phase) {
     s += ptext(v, ic ? lx + 7 * K + 4 : lx, y, P.chalkLine, 'l', K);
   });
   return `<g transform="scale(2)">${s}</g>`;
-}
-
-// moving weather inside the window, on top of the painted weather
-function photoWeather(weather, seed, scene) {
-  const rand = rng(seed ^ 0x77);
-  const { x, y, w, h } = PHOTO_WIN;
-  const s = [];
-  if (weather === 'rain' || weather === 'storm') {
-    for (let i = 0; i < (weather === 'storm' ? 80 : 55); i++) {
-      const d = 0.5 + rand() * 0.3;
-      s.push(`<rect class="prain" style="animation-duration:${d.toFixed(2)}s;animation-delay:-${(rand() * d).toFixed(2)}s" x="${x + Math.floor(rand() * w)}" y="${y - 12}" width="2" height="10" fill="#d8e6f8" opacity=".55"/>`);
-    }
-    if (weather === 'storm') s.push(`<rect class="flash" x="${x}" y="${y}" width="${w}" height="${h}" fill="#ffffff"/>`);
-  }
-  if (weather === 'snow') {
-    for (let i = 0; i < 55; i++) {
-      const d = 6 + rand() * 5;
-      s.push(`<rect class="psnow" style="animation-duration:${d.toFixed(1)}s;animation-delay:-${(rand() * d).toFixed(1)}s" x="${x + Math.floor(rand() * w)}" y="${y - 6}" width="4" height="4" fill="#ffffff" opacity=".9"/>`);
-    }
-  }
-  if (weather === 'fog' && scene !== 'fog') {
-    for (let i = 0; i < 4; i++) s.push(`<g class="pdrift" style="animation-duration:${50 + i * 15}s;animation-delay:-${i * 13}s"><rect x="${x - 300}" y="${y + 60 + i * 60}" width="340" height="26" fill="#e8e6ee" opacity=".3"/></g>`);
-    s.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#d9d6e2" opacity=".3"/>`);
-  }
-  if (weather === 'cloudy' && scene !== 'fog') s.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#8f97a8" opacity=".28"/>`);
-  return `<clipPath id="pwin"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#pwin)">${s.join('')}</g>`;
 }
 
 // the hanging sign above the window: "<Name>'s Cat Cafe" in a baked two-tone bitmap font
@@ -1173,11 +1318,55 @@ function foodBowl(cx, y) {
     r(-2, -4, 4, 1, '#e6c1ff') + `</g>`;
 }
 
-function photoScene(name, stats, weather, phase, seed, owner) {
-  const sc = BG_META.scenes[name];
-  const png = readFileSync(new URL(sc.file, BG_DIR)).toString('base64');
-  return `<image width="${BG_META.width}" height="${BG_META.height}" style="image-rendering:crisp-edges;image-rendering:pixelated" href="data:image/png;base64,${png}"/>` +
-    photoWeather(weather, seed, name) + photoMenu(sc, stats, weather, phase) + photoSign(sc, owner) + (STAGE.bowl ? foodBowl(STAGE.bowl, 618) : '');
+// the room follows the light outside: dimmer and bluer at night with the lanterns glowing,
+// warmer at sunset, a little rosy at sunrise
+function roomLight(time) {
+  const { width: w, height: h } = BG_META;
+  const W = PHOTO_WIN;
+  // the whole room except the glass (the view has its own light)
+  const room = (fill, op) => `<path fill-rule="evenodd" d="M0 0H${w}V${h}H0Z M${W.x} ${W.y}h${W.w}v${W.h}h${-W.w}Z" fill="${fill}" opacity="${op}"/>`;
+  if (time === 'night') return room('#140c33', 0.3);
+  if (time === 'sunset') return room('#ff8a3c', 0.06);
+  if (time === 'sunrise') return room('#ffb4c8', 0.05);
+  return '';
+}
+
+// which ChatGPT view to show: the season's view for this time of day, or its snowy / foggy /
+// cloudy one when the weather calls for it; falls back to the nearest time that exists
+function pickView(season, time, weather) {
+  const V = BG_META.views || {};
+  const s = V[season] || V.summer || Object.values(V)[0] || {};
+  const dark = time === 'night' || time === 'sunset';
+  if (weather === 'snow' && (s.snow || s.snownight)) return dark ? (s.snownight || s.snow) : (s.snow || s.snownight);
+  if (weather === 'fog' && s.fog && !dark) return s.fog;
+  if ((weather === 'cloudy' || weather === 'rain') && s.cloudy && !dark) return s.cloudy;
+  const order = { sunrise: ['sunrise', 'day', 'sunset', 'night'], day: ['day', 'sunrise', 'sunset', 'night'],
+    sunset: ['sunset', 'sunrise', 'day', 'night'], night: ['night', 'sunset', 'sunrise', 'day'] }[time];
+  for (const t of order) if (s[t]) return s[t];
+  return Object.values(s)[0];
+}
+
+function photoScene(season, stats, weather, phase, seed, owner, date, hour) {
+  const time = { dawn: 'sunrise', day: 'day', sunset: 'sunset', night: 'night' }[phase];
+  const holiday = holidayOf(date, hour);
+  const rand = rng(seed ^ 0x5eed);
+  const W = PHOTO_WIN;
+  const img = (file, x, y, w, h) => `<image x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" style="image-rendering:crisp-edges;image-rendering:pixelated" href="data:image/png;base64,${readFileSync(new URL(file, BG_DIR)).toString('base64')}"/>`;
+  // grey the view a little for rain, storms and clouds (the views are painted in fair weather)
+  const tint = { rain: 0.3, storm: 0.45, cloudy: 0.2 }[weather] || 0;
+  const view = pickView(season, time, weather);
+  const room = BG_META;
+  return `<clipPath id="pwin"><rect x="${W.x}" y="${W.y}" width="${W.w}" height="${W.h}"/></clipPath>` +
+    `<g clip-path="url(#pwin)">` +
+    img(view, W.x, W.y, W.w, W.h) +
+    (tint ? `<rect x="${W.x}" y="${W.y}" width="${W.w}" height="${W.h}" fill="#4a4d6e" opacity="${tint}"/>` : '') +
+    skyFx(time, weather, season, date, holiday, rand) +
+    weatherFx(season, time, weather, rand) +
+    `</g>` +
+    img(room.room, 0, 0, room.width, room.height) +
+    roomLight(time) +
+    roomFx(season, time, holiday, rand) +
+    photoMenu(room, stats, weather, phase) + photoSign(room, owner) + (STAGE.bowl ? foodBowl(STAGE.bowl, (STAGE.floorY || 616) + 2) : '');
 }
 
 // ================================================================ assemble
@@ -1194,10 +1383,8 @@ async function render(user, allRepos, nick) {
 
   const repos = [...allRepos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).slice(0, MAX_CATS);
   const photo = BG_META && env.CAFE_STYLE !== 'pixel';
-  if (photo) STAGE = PHOTO_STAGE;
-  const scene = photo ? chooseScene(phase, weather, season, month, hour) : null;
-  if (scene === 'snow') weather = 'snow'; // the menu matches the window
-  if (scene === 'fog' && weather === 'clear') weather = 'fog';
+  if (photo) STAGE = BG_META.stage || PHOTO_STAGE;
+  const date = localDate();
   const cats = buildCats(repos, runSeed);
   const icon = { clear: phase === 'night' ? '☾' : '☀', cloudy: '☁', rain: '☂', storm: '⚡', snow: '❄', fog: '≋' }[weather];
   const langCount = {};
@@ -1257,14 +1444,38 @@ ${spriteDefs(cats.used)}
 @keyframes psnow{0%{transform:translate(0,0)}25%{transform:translate(6px,${PHOTO_WIN.h * 0.25}px)}50%{transform:translate(-4px,${PHOTO_WIN.h * 0.5}px)}75%{transform:translate(5px,${PHOTO_WIN.h * 0.75}px)}100%{transform:translate(0,${PHOTO_WIN.h + 10}px)}}
 .pdrift{animation-name:pdrift;animation-timing-function:linear;animation-iteration-count:infinite}
 @keyframes pdrift{from{transform:translateX(0)}to{transform:translateX(${PHOTO_WIN.w + 300}px)}}
-.flash{opacity:0;animation:flash 9s steps(1) infinite}@keyframes flash{0%{opacity:0}62%{opacity:.75}63%{opacity:0}65%{opacity:.5}66%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.drift,.rain,.snow,.drip,.flash,.note,.steam,.zz,.tw,.bulb,.glow,.beam{animation:none!important}}
+.flash{opacity:0;animation:flash 9s steps(1) infinite}@keyframes flash{0%{opacity:0}62%{opacity:.4}63%{opacity:0}65%{opacity:.25}66.5%{opacity:0}}
+.bolt{opacity:0;animation:bolt 9s steps(1) infinite}@keyframes bolt{0%{opacity:0}62%{opacity:1}63%{opacity:0}65%{opacity:1}66.5%{opacity:0}100%{opacity:0}}
+.drift2{animation-name:drift2;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes drift2{0%{transform:translate(0,0)}20%{transform:translate(46px,${PHOTO_WIN.h * 0.2}px)}40%{transform:translate(70px,${PHOTO_WIN.h * 0.42}px)}60%{transform:translate(118px,${PHOTO_WIN.h * 0.62}px)}80%{transform:translate(146px,${PHOTO_WIN.h * 0.84}px)}100%{transform:translate(196px,${PHOTO_WIN.h + 40}px)}}
+.tumble{animation-name:tumble;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate}
+@keyframes tumble{0%{transform:scale(1,1) rotate(0deg)}50%{transform:scale(.6,1) rotate(25deg)}100%{transform:scale(1,.7) rotate(-20deg)}}
+.mistdrift{animation-name:mistdrift;animation-timing-function:linear;animation-iteration-count:infinite}@keyframes mistdrift{from{transform:translateX(0)}to{transform:translateX(${PHOTO_WIN.w + 600}px)}}
+.pfall{animation-name:pfall;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes pfall{0%{transform:translate(0,0)}25%{transform:translate(22px,${PHOTO_WIN.h * 0.25}px)}50%{transform:translate(4px,${PHOTO_WIN.h * 0.5}px)}75%{transform:translate(30px,${PHOTO_WIN.h * 0.75}px)}100%{transform:translate(48px,${PHOTO_WIN.h + 20}px)}}
+.tw2{animation:tw2 3.2s ease-in-out infinite}@keyframes tw2{0%,100%{opacity:.25}50%{opacity:1}}
+.shoot{opacity:0;animation-name:shoot;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes shoot{0%{opacity:0;transform:translate(0,0)}1%{opacity:1}5%{opacity:0;transform:translate(-150px,52px)}100%{opacity:0;transform:translate(-150px,52px)}}
+.burst{animation-name:burst;animation-timing-function:ease-out;animation-iteration-count:infinite}
+@keyframes burst{0%{transform:scale(.05);opacity:0}8%{opacity:1}60%{transform:scale(1);opacity:.9}100%{transform:scale(1.15);opacity:0}}
+.bat{animation-name:bat;animation-timing-function:linear;animation-iteration-count:infinite}
+@keyframes bat{0%{transform:translate(0,0)}25%{transform:translate(${PHOTO_WIN.w * 0.27}px,-18px)}50%{transform:translate(${PHOTO_WIN.w * 0.55}px,10px)}75%{transform:translate(${PHOTO_WIN.w * 0.8}px,-14px)}100%{transform:translate(${PHOTO_WIN.w + 80}px,0)}}
+.flapA{animation:flapA .5s steps(1) infinite}.flapB{animation:flapB .5s steps(1) infinite}
+@keyframes flapA{0%{opacity:1}50%{opacity:0}}@keyframes flapB{0%{opacity:0}50%{opacity:1}}
+.ffly{animation-name:ffly;animation-timing-function:ease-in-out;animation-iteration-count:infinite}
+@keyframes ffly{0%,100%{transform:translate(0,0)}25%{transform:translate(18px,-12px)}50%{transform:translate(6px,-26px)}75%{transform:translate(-14px,-10px)}}
+.fglow{animation:fglow 2.2s ease-in-out infinite}@keyframes fglow{0%,100%{opacity:.15}50%{opacity:1}}
+.fireglow{animation:fireglow 1.6s ease-in-out infinite;opacity:.14}@keyframes fireglow{0%,100%{opacity:.1}40%{opacity:.22}70%{opacity:.14}}
+.spark{animation-name:spark;animation-timing-function:ease-out;animation-iteration-count:infinite}
+@keyframes spark{0%{transform:translate(0,0);opacity:0}10%{opacity:1}100%{transform:translate(6px,-58px);opacity:0}}
+.bulb{animation:bulb 1.6s steps(1) infinite}.bulb2{animation:bulb 1.6s steps(1) -.8s infinite}@keyframes bulb{0%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.drift,.rain,.snow,.drip,.flash,.note,.steam,.zz,.tw,.bulb,.glow,.beam,.prain,.psnow,.pfall,.mistdrift,.drift2,.tumble,.pdrift,.tw2,.shoot,.burst,.bat,.ffly,.fglow,.fireglow,.spark,.bulb2{animation:none!important}}
 ${paletteCss()}
 ${fbCss}
 ${cats.css}
 </style>
 <g clip-path="url(#card)">
-${photo ? photoScene(scene, stats, weather, phase, runSeed, owner) : `<g transform="scale(${PX})">${interior(phase, weather, stats, runSeed)}${lighting(phase, weather)}</g>`}
+${photo ? photoScene(season, stats, weather, phase, runSeed, owner, date, hour) : `<g transform="scale(${PX})">${interior(phase, weather, stats, runSeed)}${lighting(phase, weather)}</g>`}
 ${cats.svg}
 ${empty}
 </g>
