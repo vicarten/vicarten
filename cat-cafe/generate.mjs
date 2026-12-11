@@ -66,10 +66,31 @@ export async function loadRepos(user) {
     all = all.concat(batch);
     if (batch.length < 100) break;
   }
-  return all
+  const repos = all
     .filter((r) => !r.fork && !r.private)
     .map((r) => ({ name: r.name, description: r.description, stars: r.stargazers_count, language: r.language, pushedAt: Date.parse(r.pushed_at) }));
+  // The café's own hourly run pushes to the profile repo, which makes GitHub call it "updated just now".
+  // For that repo, use the date of the owner's own latest commit instead.
+  const profile = repos.find((r) => r.name.toLowerCase() === user.toLowerCase());
+  if (profile) {
+    try {
+      const [last] = await gh(`/repos/${user}/${profile.name}/commits?author=${encodeURIComponent(user)}&per_page=1`);
+      const when = Date.parse(last?.commit?.committer?.date || last?.commit?.author?.date || '');
+      if (when) profile.pushedAt = when;
+    } catch { /* keep GitHub's date */ }
+  }
+  return repos;
 }
+
+// how many calendar days ago, in the café's time zone (so "yesterday" is 1 even if it was 20 hours ago)
+export function daysAgo(t, now = Date.now()) {
+  const day = (ms) => {
+    try { return new Date(new Date(ms).toLocaleDateString('en-CA', { timeZone: env.CAFE_TZ || 'UTC' })).getTime() / DAY; }
+    catch { return Math.floor(ms / DAY); }
+  };
+  return Math.max(0, Math.round(day(now) - day(t)));
+}
+
 
 function sampleRepos() {
   const d = (n) => Date.now() - n * DAY;

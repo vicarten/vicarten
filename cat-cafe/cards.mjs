@@ -8,7 +8,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import {
-  esc, fmt, langColor, BREEDS, SPRITES, spriteDefs, paletteCss, breedStyle, breedsFor, gh, loadRepos,
+  esc, fmt, langColor, BREEDS, SPRITES, spriteDefs, paletteCss, breedStyle, breedsFor, gh, loadRepos, daysAgo,
   P, N, ptext, ptextWidth, canPixelText, icon, ICONS, MAX_CATS, WANDER_DAYS, ZOOMIES_DAYS, DAY,
 } from './generate.mjs';
 
@@ -72,6 +72,7 @@ async function loadProfile(login) {
     ({ days, start, end } = emptyCalendar());
   }
   // nothing pinned yet: show the four best repos instead
+  for (const p of pinned) { const r = repos.find((x) => x.name === p.name); if (r) p.pushedAt = r.pushedAt; }
   if (!pinned.length) pinned = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.pushedAt).slice(0, 4);
   let commits = null;
   try { commits = (await gh(`/search/commits?q=author:${login}&per_page=1`)).total_count; } catch { /* leave it out */ }
@@ -274,7 +275,7 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
   const now = Date.now();
   for (const r of cafeCats) {
     const w = 104, h = 40;
-    const age = (now - r.pushedAt) / DAY;
+    const age = daysAgo(r.pushedAt, now);
     let s = panel(0, 0, w, h);
     s += N(5, 5, 30, 30, C.bg2) + N(5, 30, 30, 5, '#3a2654');
     s += cat('idle0', breeds[r.name], 20, 34);
@@ -285,7 +286,7 @@ const cafeCats = [...repos].sort((a, b) => b.stars - a.stars || b.pushedAt - a.p
       t += ui(lang, 45, 21.8, 12, C.dim);
     }
     // bottom line: stars and when it was last worked on, instead of the cat's mood
-    const ago = age < 1 ? 'TODAY' : age < 30 ? `${Math.floor(age)}D AGO` : age < 365 ? `${Math.floor(age / 30)}MO AGO` : `${Math.floor(age / 365)}Y AGO`;
+    const ago = age === 0 ? 'TODAY' : age === 1 ? 'YESTERDAY' : age < 30 ? `${age}D AGO` : age < 365 ? `${Math.floor(age / 30)}MO AGO` : `${Math.floor(age / 365)}Y AGO`;
     s += ptext(ago, 40, 27, age <= WANDER_DAYS ? '#9fd38a' : C.dim);
     if (r.stars > 0) s += ptext(fmt(r.stars), w - 6, 27, C.cream, 'r') + icon('star', w - 6 - ptextWidth(fmt(r.stars)) - 9, 27, C.gold);
     writeFileSync(`${OUTDIR}/cat-${slug(r.name)}.svg`, svg(h, s, t, ['idle0'], w));
